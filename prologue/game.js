@@ -268,7 +268,7 @@
       for (i = 0; i < 12; i++) {
         list.push({
           x: smokes[s].x + ((i + 0.35) / 12) * smokes[s].w,
-          y: 24 + ((i * 97 + s * 40) % 230),
+          y: secondHalf ? 60 + ((i * 97 + s * 40) % (BEACH_W - 120)) : 24 + ((i * 97 + s * 40) % 230),
           rad: 84 + (i % 4) * 28,
           phase: i * 1.4 + s
         });
@@ -609,8 +609,11 @@
     packs = [];
     hearts = [];
     dispatches = [];
-    smokes = [];
-    puffs = [];
+    smokes = [
+      { x: start + length * .26, w: Math.min(920, length * .22) },
+      { x: start + length * .64, w: Math.min(860, length * .22) }
+    ];
+    puffs = buildPuffs();
     crossingWindows = [];
     routeSigns = [];
 
@@ -620,79 +623,128 @@
       var secondOpening = start + length * .69;
       var wallStart = start + 350;
       var wallEnd = GOAL_X - 350;
-      [start + 240, firstOpening + 280, secondOpening + 280].forEach(function (x) {
+      [start + 220, firstOpening + 260, secondOpening + 260].forEach(function (x, idx) {
         routeSigns.push(
-          { x: x, y: 190, label: 'DRY ROUTE', color: '#f5d894' },
-          { x: x, y: 650, label: 'WET ROUTE', color: '#b7e7ee' }
+          { x: x, y: 185, label: idx ? 'DRY ROUTE' : 'DRY · MINES & WIRE', color: '#f5d894' },
+          { x: x, y: 655, label: idx ? 'WET ROUTE' : 'WET · SURF & COVER', color: '#b7e7ee' }
         );
       });
-      obstacles.push(
-        { kind: 'log', x: wallStart, y: 398, w: firstOpening - openingWidth / 2 - wallStart, h: 44 },
-        { kind: 'log', x: firstOpening + openingWidth / 2, y: 398, w: secondOpening - firstOpening - openingWidth, h: 44 },
-        { kind: 'log', x: secondOpening + openingWidth / 2, y: 398, w: wallEnd - secondOpening - openingWidth / 2, h: 44 }
+      routeSigns.push(
+        { x: firstOpening, y: 370, label: 'SWITCH 1', color: '#ffffff' },
+        { x: secondOpening, y: 370, label: 'SWITCH 2', color: '#ffffff' }
       );
+      obstacles.push(
+        { kind: 'log', x: wallStart, y: 398, w: firstOpening - openingWidth / 2 - wallStart, h: 44, cover: true },
+        { kind: 'log', x: firstOpening + openingWidth / 2, y: 398, w: secondOpening - firstOpening - openingWidth, h: 44, cover: true },
+        { kind: 'log', x: secondOpening + openingWidth / 2, y: 398, w: wallEnd - secondOpening - openingWidth / 2, h: 44, cover: true }
+      );
+      [.14, .24, .41, .52, .59, .78, .88].forEach(function (fraction, index) {
+        var x = start + length * fraction;
+        var dryGap = index % 2 ? 205 : 70;
+        obstacles.push(
+          { kind: 'wire', x: x, y: 0, w: 46, h: dryGap },
+          { kind: 'wire', x: x, y: dryGap + 150, w: 46, h: 395 - (dryGap + 150) }
+        );
+        if (index % 2 === 0) {
+          obstacles.push({ kind: 'crater', x: x + 155, y: index % 4 === 0 ? 150 : 285, r: 42 });
+          obstacles.push({ kind: 'log', x: x + 90, y: index % 4 === 0 ? 290 : 120, w: 185, h: 38, cover: true });
+        } else {
+          obstacles.push({ kind: 'hedgehog', x: x + 130, y: 195, r: 24, cover: true });
+        }
+        if (index % 2 === 1) {
+          var wetGap = index % 4 === 1 ? 560 : 480;
+          obstacles.push(
+            { kind: 'wire', x: x, y: 445, w: 46, h: wetGap - 445 },
+            { kind: 'wire', x: x, y: wetGap + 205, w: 46, h: BEACH_W - wetGap - 205 },
+            { kind: 'log', x: x + 150, y: wetGap + 65, w: 190, h: 38, cover: true }
+          );
+        } else {
+          obstacles.push({ kind: 'hedgehog', x: x + 120, y: 635, r: 25, cover: true });
+        }
+      });
+      for (i = 0; i < 14; i++) {
+        var mx = start + 300 + (length - 600) * (i + 0.5) / 14;
+        var dryMine = i < 10;
+        mines.push({ x: mx, y: dryMine ? 85 + (i * 97) % 275 : 495 + (i * 83) % 280, r: 16 });
+      }
+      for (i = 0; i < 5; i++) {
+        var px = start + 420 + (length - 840) * (i + 0.5) / 5;
+        packs.push({ x: px, y: 120 + (i % 3) * 95, r: 14 });
+        if (i < 4) hearts.push({ x: px + 140, y: 520 + (i % 2) * 145, r: 18 });
+      }
       dispatches = [
-        { x: firstOpening, y: 420 },
-        { x: secondOpening, y: 420 },
-        { x: GOAL_X - 550, y: 420 }
+        { x: firstOpening - 340, y: 185, label: 'DRY DISPATCH' },
+        { x: secondOpening - 340, y: 635, label: 'WET DISPATCH' },
+        { x: GOAL_X - 270, y: 240, label: 'DRIFTING POUCH',
+          drift: { x: GOAL_X - 270, y0: 230, y1: 590, phase: 0 } }
       ];
+    } else if (rally) {
+      for (i = 0; i < 3; i++) {
+        var center = start + length * ((i + 0.68) / 3.35);
+        var lane = [190, 600, 310][i];
+        var gapTop = clamp(lane - 95, 45, BEACH_W - 235);
+        obstacles.push(
+          { kind: 'wire', x: center - 240, y: 0, w: 48, h: gapTop },
+          { kind: 'wire', x: center - 240, y: gapTop + 190, w: 48, h: BEACH_W - gapTop - 190 },
+          { kind: 'log', x: center - 150, y: Math.max(48, lane - 130), w: 170, h: 38, cover: true },
+          { kind: 'hedgehog', x: center - 140, y: Math.min(BEACH_W - 48, lane + 115), r: 26, cover: true },
+          { kind: 'hedgehog', x: center + 160, y: Math.max(48, lane - 105), r: 26, cover: true },
+          { kind: 'crater', x: center + 280, y: lane > 400 ? 180 : 660, r: 42 }
+        );
+        dispatches.push({ x: center + 185, y: lane, label: 'DISPATCH ' + (i + 1) });
+        crossingWindows.push({ x: center, y: lane, phase: i * 2.4 });
+      }
+      for (i = 0; i < 8; i++) {
+        var rx = start + 280 + (length - 560) * (i + 0.5) / 8;
+        mines.push({ x: rx, y: 110 + ((i * 173) % 620), r: 16 });
+        if (i % 2 === 0) packs.push({ x: rx + 70, y: 160 + (i % 3) * 210, r: 14 });
+        if (i % 3 === 1) hearts.push({ x: rx - 70, y: 630 - (i % 3) * 190, r: 18 });
+      }
     } else {
       for (i = 0; i < 3; i++) {
-        var center = start + length * ((i + .7) / 3.4);
-        var lane = [170, 600, 300][i];
+        var bCenter = start + length * ((i + 0.7) / 3.4);
+        var bLane = [180, 600, 310][i];
         obstacles.push(
-          { kind: 'hedgehog', x: center - 170, y: Math.max(50, lane - 90), r: 27, cover: true },
-          { kind: 'hedgehog', x: center + 170, y: Math.min(BEACH_W - 50, lane + 90), r: 27, cover: true }
+          { kind: 'hedgehog', x: bCenter - 170, y: Math.max(50, bLane - 90), r: 27, cover: true },
+          { kind: 'log', x: bCenter - 40, y: Math.min(BEACH_W - 85, bLane + 90), w: 195, h: 40, cover: true },
+          { kind: 'hedgehog', x: bCenter + 180, y: Math.max(50, bLane - 95), r: 27, cover: true }
         );
-        dispatches.push({ x: center + 240, y: lane, label: breach ? 'SHELTER ' + (i + 1) : 'DISPATCH' });
-        if (rally) crossingWindows.push({ x: center, y: lane, phase: i * 2.4 });
+        dispatches.push({ x: bCenter + 235, y: bLane, label: 'SHELTER ' + (i + 1) });
+      }
+      [.14, .28, .44, .58, .73, .87].forEach(function (fraction, index) {
+        var x = start + length * fraction;
+        var gap = [510, 210, 500, 180, 240, 440][index];
+        obstacles.push(
+          { kind: 'wire', x: x, y: 0, w: 48, h: gap },
+          { kind: 'wire', x: x, y: gap + 210, w: 48, h: BEACH_W - gap - 210 },
+          { kind: 'crater', x: x + 185, y: gap > 380 ? 200 : 650, r: 44 },
+          { kind: 'hedgehog', x: x + 100, y: gap + 24, r: 23, cover: true }
+        );
+      });
+      for (i = 0; i < 16; i++) {
+        var bx = start + 340 + (length - 680) * (i + 0.5) / 16;
+        mines.push({ x: bx, y: 90 + ((i * 199) % 660), r: 16 });
+        if (i % 4 === 0) packs.push({ x: bx + 85, y: 150 + (i % 3) * 215, r: 14 });
+        if (i % 5 === 2) hearts.push({ x: bx - 85, y: 660 - (i % 3) * 200, r: 18 });
       }
     }
 
-    for (i = 0; i < 9; i++) {
-      var x = start + length * ((i + 1) / 10);
-      if (!rally && !breach) {
-        var laneY = i % 2 ? 190 : 650;
-        obstacles.push({ kind: 'hedgehog', x: x, y: laneY, r: 26 });
-      } else {
-        obstacles.push({ kind: 'hedgehog', x: x, y: i % 2 ? 700 : 110, r: 26 });
-      }
-      if (i % 3 === 1) hearts.push({ x: x + 120, y: i % 2 ? 560 : 280, r: 18 });
-      if (i % 3 === 0) packs.push({ x: x + 120, y: i % 2 ? 280 : 560, r: 14 });
-    }
-    if (!rally && !breach) {
-      [.15, .4, .6, .85].forEach(function (fraction, index) {
-        var x = start + length * fraction;
-        var dry = index % 2 ? 220 : 55;
-        var wet = index % 2 ? 650 : 515;
-        obstacles.push(
-          { kind: 'wire', x: x, y: 0, w: 44, h: dry },
-          { kind: 'wire', x: x, y: dry + 150, w: 44, h: wet - dry - 150 },
-          { kind: 'wire', x: x, y: wet + 150, w: 44, h: BEACH_W - wet - 150 }
-        );
-      });
-    } else if (breach) {
-      [.21, .47, .74].forEach(function (fraction, index) {
-        var x = start + length * fraction;
-        var gap = [500, 500, 220][index];
-        obstacles.push(
-          { kind: 'wire', x: x, y: 0, w: 44, h: gap },
-          { kind: 'wire', x: x, y: gap + 220, w: 44, h: BEACH_W - gap - 220 }
-        );
-      });
-    }
     occupied = [];
-    packs.concat(hearts, dispatches).forEach(function (item) {
+    packs.concat(hearts, dispatches.filter(function (d) { return !d.drift; })).forEach(function (item) {
       if (!placePickup(item, occupied)) throw new Error('No open position in the prologue continuation');
       occupied.push(item);
+    });
+    mines.forEach(function (mine) {
+      placePickup(mine, occupied);
+      occupied.push(mine);
     });
     resetWorld();
     hintEl.hidden = false;
     hintEl.textContent = rally
-      ? 'Checkpoint: follow the foam through three crossings and collect the dispatches.'
+      ? 'Checkpoint: cross the receding surf strips between cover and recover 3 dispatches.'
       : breach
-        ? 'Checkpoint: follow the dispatches between shelters to the exit.'
-        : 'Checkpoint: choose the wet or dry route; cross between them at the openings.';
+        ? 'Checkpoint: advance between shelter pockets, recover 3 pages, and reach the lit breach.'
+        : 'Checkpoint: pick Dry (wire & mines) or Wet (surf & cover); catch the drifting pouch.';
     say('Checkpoint reached. Your health and bullets are restored.');
   }
 
@@ -1186,15 +1238,15 @@
     if (state !== 'play') return;
     if (secondHalf && rally) {
       var crossing = crossingWindows.find(function (window) {
-        return Math.abs(player.x - window.x) < 100;
+        return Math.abs(player.x - window.x) < 115;
       });
       if (crossing && Math.abs(player.y - crossing.y) <= 85) {
         surfHold = -1;
         return;
       }
       if (crossing && (seaTime + crossing.phase) % 8 < 3.2) {
-        pushBack(160 * dt);
-        movementNotice = 'Surf ahead. Follow the clear strip or hold Brace.';
+        pushBack(250 * dt);
+        movementNotice = 'Surf surge! Hold Brace or cross in the foam strip.';
       }
     }
     hit = crestTouchIndex();
@@ -1282,7 +1334,12 @@
       }
     });
     dispatches.forEach(function (item) {
-      if (!item.taken && Math.hypot(player.x - item.x, player.y - item.y) < 36) {
+      if (!item.taken && item.drift) {
+        item.y = (item.drift.y0 + item.drift.y1) / 2 +
+          Math.sin(seaTime * 0.9 + item.drift.phase) * ((item.drift.y1 - item.drift.y0) / 2);
+      }
+      var reach = item.drift ? 44 : 36;
+      if (!item.taken && Math.hypot(player.x - item.x, player.y - item.y) < reach) {
         item.taken = true;
         if (window.TrentSfx) window.TrentSfx.play('paper');
         say('Dispatch recovered.');
@@ -1418,19 +1475,50 @@
     ctx.save();
     if (rally) {
       crossingWindows.forEach(function (window) {
-        var x = worldToX(window.x - 100);
-        var width = 200 * scale;
+        var x = worldToX(window.x - 115);
+        var width = 230 * scale;
         if (x + width < 0 || x > cssW) return;
-        var active = (seaTime + window.phase) % 8 < 3.2;
-        ctx.fillStyle = active ? 'rgba(190, 225, 228, .42)' : 'rgba(190, 225, 228, .17)';
+        var phase = (seaTime + window.phase) % 8;
+        var active = phase < 3.2;
+        var receding = phase >= 3.2 && phase < 4.5;
+        ctx.fillStyle = active ? 'rgba(135, 198, 212, .46)' : receding ? 'rgba(210, 240, 244, .28)' : 'rgba(190, 225, 228, .13)';
         ctx.fillRect(x, worldToY(0), width, BEACH_W * scale);
-        ctx.fillStyle = 'rgba(255, 246, 191, .58)';
+        ctx.fillStyle = active ? 'rgba(255, 246, 191, .38)' : 'rgba(255, 246, 191, .62)';
         ctx.fillRect(x, worldToY(window.y - 85), width, 170 * scale);
-        ctx.strokeStyle = '#f6ffff';
+        ctx.strokeStyle = active ? '#ffde8a' : '#f6ffff';
         ctx.lineWidth = 3;
         ctx.strokeRect(x, worldToY(window.y - 85), width, 170 * scale);
+        ctx.fillStyle = '#1c2b36';
+        ctx.font = 'bold 13px system-ui';
+        ctx.textAlign = 'center';
+        ctx.fillText(active ? 'SURF SURGE' : receding ? 'FOAM RECEDING' : 'SAFE STRIP', x + width / 2, worldToY(window.y - 94));
       });
-    } else if (!breach) {
+    } else if (breach) {
+      dispatches.forEach(function (item) {
+        var sx = worldToX(item.x);
+        var sy = worldToY(item.y);
+        if (sx < -160 || sx > cssW + 160) return;
+        var grad = ctx.createRadialGradient(sx, sy, 12 * scale, sx, sy, 130 * scale);
+        grad.addColorStop(0, item.taken ? 'rgba(135, 232, 185, .28)' : 'rgba(255, 224, 145, .36)');
+        grad.addColorStop(1, 'rgba(255, 224, 145, 0)');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(sx, sy, 130 * scale, 0, Math.PI * 2);
+        ctx.fill();
+      });
+      var gx = worldToX(GOAL_X - 85);
+      if (gx < cssW + 80) {
+        var breachGrad = ctx.createLinearGradient(gx, 0, worldToX(GOAL_X + 20), 0);
+        breachGrad.addColorStop(0, 'rgba(255, 242, 186, 0)');
+        breachGrad.addColorStop(1, 'rgba(255, 242, 186, .58)');
+        ctx.fillStyle = breachGrad;
+        ctx.fillRect(gx, worldToY(0), 105 * scale, BEACH_W * scale);
+        ctx.fillStyle = '#fff5cf';
+        ctx.font = 'bold 14px system-ui';
+        ctx.textAlign = 'center';
+        ctx.fillText('BREACH EXIT', worldToX(GOAL_X - 35), worldToY(140));
+      }
+    } else {
       routeSigns.forEach(function (sign) {
         var x = worldToX(sign.x);
         var y = worldToY(sign.y);
@@ -1447,6 +1535,20 @@
         ctx.strokeText(sign.label, x, y - 22);
         ctx.fillText(sign.label, x, y - 22);
       });
+      var drifter = dispatches.find(function (item) { return item.drift && !item.taken; });
+      if (drifter) {
+        var dx = worldToX(drifter.drift.x);
+        if (dx > -100 && dx < cssW + 100) {
+          ctx.strokeStyle = 'rgba(202, 242, 255, .65)';
+          ctx.setLineDash([8, 6]);
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.moveTo(dx, worldToY(drifter.drift.y0));
+          ctx.lineTo(dx, worldToY(drifter.drift.y1));
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+      }
     }
     ctx.restore();
   }

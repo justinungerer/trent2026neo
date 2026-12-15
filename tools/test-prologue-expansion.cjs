@@ -31,6 +31,10 @@ window.prologueTest = {
       const start = firstGoalX + 80, length = GOAL_X - start;
       result.crossings = [.31, .69].every(fraction => !blocked(start + length * fraction, 420));
       result.divider = blocked(start + length * .5, 420);
+      const drifter = dispatches.find(d => d.drift);
+      const yBefore = drifter ? drifter.y : null;
+      if (drifter) { seaTime += 1.5; updatePlay(0); }
+      result.drifts = Boolean(drifter) && Math.abs(drifter.y - yBefore) > 10;
     }
     if (breach) {
       const cover = obstacles.find(obstacle => obstacle.cover);
@@ -119,9 +123,11 @@ window.prologueTest = {
     }
     for (const item of dispatches) {
       if (item.taken) continue;
-      findPath((x, y) => Math.hypot(x - item.x, y - item.y) < 32);
-      if (state === 'lose' || state === 'win' || secondHalf !== startingHalf) return { state, activeSeconds };
-      updatePlay(0);
+      for (let chase = 0; chase < 4 && !item.taken; chase++) {
+        findPath((x, y) => Math.hypot(x - item.x, y - item.y) < 32);
+        if (state === 'lose' || state === 'win' || secondHalf !== startingHalf) return { state, activeSeconds };
+        updatePlay(0);
+      }
       if (!item.taken) throw Error('Dispatch not collected through update loop');
     }
     findPath(x => GOAL_X - x < spacing);
@@ -315,8 +321,9 @@ const server = http.createServer((req, res) => {
     assert.equal(await rows.nth(1).locator('.chapter-half option[value="second"]').isDisabled(), false);
     for (let i = 2; i < await rows.count(); i++) {
       const option = rows.nth(i).locator('.chapter-half option[value="second"]');
-      assert.equal(await option.isDisabled(), true);
-      assert.match(await option.textContent(), /not available/);
+      const available = await menu.evaluate(index => TrentLevels[CHAPTERS[index].id][0].secondHalf === true, i);
+      assert.equal(await option.isDisabled(), !available);
+      if (!available) assert.match(await option.textContent(), /not available/);
     }
     const savedPin = await menu.evaluate(() => localStorage.getItem(PIN_KEY));
     for (let level = 0; level < 3; level++) {
