@@ -18,6 +18,7 @@ function launchMission(loadout, level) {
   url.searchParams.set('runId', activeRun);
   if (level.stage) url.searchParams.set('stage', level.stage);
   if (level.sequence) url.searchParams.set('sequence', String(level.sequence));
+  if (level.practiceHalf) url.searchParams.set('practiceHalf', level.practiceHalf);
   window.TrentCampaign.openMissionFrame(url.href, 'Operation Ribbonfall');
 }
 

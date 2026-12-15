@@ -79,3 +79,52 @@ test('the standalone final fight still opens without a level intro', () => {
   assert.equal(mission.searchParams.get('stage'), 'final-fight');
   assert.equal(mission.searchParams.has('sequence'), false);
 });
+
+test('half selection is practice-only and rejects unfinished second halves', () => {
+  let run;
+  const context = {
+    window,
+    testMode: true,
+    launchMissionLevel(value) { run = value; }
+  };
+  vm.runInNewContext(campaign.slice(
+    campaign.indexOf('function launchGame('),
+    campaign.indexOf('function launchFinalFight(')
+  ), context);
+  const prologue = chapters.find(chapter => chapter.id === 'prologue');
+  const night = chapters.find(chapter => chapter.id === 'night');
+  context.launchGame(prologue, 0, () => {}, 1, 'second');
+  assert.equal(run.practiceHalf, 'second');
+  assert.equal(run.levelIndex, 1);
+  context.launchGame(night, 0, () => {}, 1, 'first');
+  assert.equal(run.practiceHalf, 'first');
+  assert.throws(() => context.launchGame(night, 0, () => {}, 1, 'second'), /not available/);
+  context.testMode = false;
+  context.launchGame(prologue, 0, () => {}, 1, 'second');
+  assert.equal(run.practiceHalf, null);
+  assert.equal(run.levelIndex, 0);
+});
+
+test('practice half is passed to iframe and shelf mission without changing normal runs', () => {
+  let mission;
+  const context = {
+    window: { TrentChapter6: { startMission: (score, options) => { mission = options; } } },
+    URL,
+    location: { href: 'https://example.test/game/' },
+    openMissionFrame(url) { mission = new URL(url); }
+  };
+  vm.runInNewContext(campaign.slice(
+    campaign.indexOf('function openMissionLevel('),
+    campaign.indexOf('function launchQuizPractice(')
+  ), context);
+  const run = { chapter: chapters[0], score: 0, levels: [1, 2, 3], levelIndex: 0, practiceHalf: 'first' };
+  context.openMissionLevel(run, 'ramp-and-rally');
+  assert.equal(mission.searchParams.get('practiceHalf'), 'first');
+  run.practiceHalf = null;
+  context.openMissionLevel(run, 'ramp-and-rally');
+  assert.equal(mission.searchParams.has('practiceHalf'), false);
+  run.chapter = chapters.find(chapter => chapter.id === 'shelf');
+  run.practiceHalf = 'first';
+  context.openMissionLevel(run, 'stage');
+  assert.equal(mission.practiceHalf, 'first');
+});

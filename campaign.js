@@ -605,10 +605,11 @@ function showChapterMenu(lastChapter, complete, canTest, quizAssist) {
       unlocked ? function () { openChapter(chapter.id); } : null, 'choice'));
     var introButton = button('Cutscene only',
       unlocked ? function () { playIntro(chapter, back); } : null, 'secondary');
-    var levelPicker;
+    var levelPicker, halfPicker;
     var gameButton = button('Minigame only', unlocked ? function () {
       if (testMode && levelPicker && levelPicker.value === 'final-fight') launchFinalFight(chapter, back);
-      else launchGame(chapter, 0, back, testMode && levelPicker ? Number(levelPicker.value) : undefined);
+      else launchGame(chapter, 0, back, testMode && levelPicker ? Number(levelPicker.value) : undefined,
+        testMode && halfPicker ? halfPicker.value : undefined);
     } : null, 'secondary chapter-minigame');
     if (unlocked) {
       introButton.setAttribute('aria-label', 'Cutscene only · ' + chapter.title);
@@ -643,13 +644,32 @@ function showChapterMenu(lastChapter, complete, canTest, quizAssist) {
         levelPicker.appendChild(finalFightOption);
       }
       row.insertBefore(levelPicker, gameButton);
+      halfPicker = document.createElement('select');
+      halfPicker.className = 'chapter-half';
+      halfPicker.setAttribute('aria-label', 'Test level half · ' + chapter.title);
+      [['all', 'Entire level'], ['first', 'First half'], ['second', 'Second half']].forEach(function (item) {
+        var option = document.createElement('option');
+        option.value = item[0];
+        option.textContent = item[1];
+        halfPicker.appendChild(option);
+      });
+      row.insertBefore(halfPicker, gameButton);
       var update = function () {
         levelPicker.hidden = !testMode;
+        var finalFight = levelPicker.value === 'final-fight';
+        var level = window.TrentLevels[chapter.id][Number(levelPicker.value)];
+        var secondAvailable = !finalFight && level && level.secondHalf === true;
+        var secondOption = halfPicker.options[2];
+        secondOption.disabled = !secondAvailable;
+        secondOption.textContent = secondAvailable ? 'Second half' : 'Second half (not available)';
+        if (!secondAvailable && halfPicker.value === 'second') halfPicker.value = 'all';
+        halfPicker.hidden = !testMode || finalFight;
         if (quizButton) quizButton.hidden = !testMode;
         var action = testMode ? 'Play level' : 'Minigame only';
         gameButton.textContent = action;
         gameButton.setAttribute('aria-label', action + ' · ' + chapter.title);
       };
+      levelPicker.addEventListener('change', update);
       testControls.push(update);
       update();
     }
@@ -1157,10 +1177,13 @@ function playIntro(chapter, done) {
   introRaf = requestAnimationFrame(tick);
 }
 
-function launchGame(chapter, score, returnToMenu, selectedLevel) {
+function launchGame(chapter, score, returnToMenu, selectedLevel, selectedHalf) {
   var levels = window.TrentLevels[chapter.id];
   var practice = testMode && returnToMenu && Number.isInteger(selectedLevel) &&
     selectedLevel >= 0 && selectedLevel < levels.length;
+  if (practice && selectedHalf === 'second' && levels[selectedLevel].secondHalf !== true) {
+    throw new Error('Second half is not available for this level');
+  }
   active = {
     chapter: chapter,
     score: score,
@@ -1168,7 +1191,8 @@ function launchGame(chapter, score, returnToMenu, selectedLevel) {
     levels: levels,
     seen: new Set(),
     levelIndex: practice ? selectedLevel : 0,
-    practice: practice
+    practice: practice,
+    practiceHalf: practice && (selectedHalf === 'first' || selectedHalf === 'second') ? selectedHalf : null
   };
   launchMissionLevel(active);
 }
@@ -1215,7 +1239,8 @@ function openMissionLevel(run, stage) {
   run.runId = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
   if (chapter.id === 'shelf') {
     window.TrentChapter6.startMission(run.score, {
-      runId: run.runId, stage: stage, sequence: run.levels.length > 1 ? run.levelIndex + 1 : null
+      runId: run.runId, stage: stage, sequence: run.levels.length > 1 ? run.levelIndex + 1 : null,
+      practiceHalf: run.practiceHalf
     });
     return;
   }
@@ -1224,6 +1249,7 @@ function openMissionLevel(run, stage) {
   url.searchParams.set('runId', run.runId);
   if (stage) url.searchParams.set('stage', stage);
   if (run.levels.length > 1) url.searchParams.set('sequence', String(run.levelIndex + 1));
+  if (run.practiceHalf) url.searchParams.set('practiceHalf', run.practiceHalf);
   if (bonus) url.searchParams.set('bonus', String(bonus));
   if (chapter.path === './wrapping-line/') url.searchParams.set('lives', String(7 + bonus));
   openMissionFrame(url.href, chapter.title + (run.finalFight ? ' · Final fight' : ''));

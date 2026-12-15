@@ -34,10 +34,18 @@ Reach the seawall to win.
 
 Surf runs up the sand on a cycle. If Trent is in that water and he is not bracing, the wave shoves him backward and he stumbles: he falls, then gets up. Bracing holds him, with only a short shove. Wire, metal hedgehogs, and craters are solid. Walk around them. Smoke hides the path until he is close. The foam still shows through the smoke so a wave stays readable.
 
-Three stumbles ends the run. He gets up at the landing craft and can try again. A stumble is not a death. The page does not dispatch a victory event on failure.
+Each level continues past its original finish into a second section. The first section's finish is a checkpoint: it restores Trent's stumbles and starting bullets. Three stumbles in the second section offer a retry from that checkpoint; three in the first section still restart the level. A stumble is not a death. The page does not dispatch a victory event on failure.
+
+The new sections use marked surf crossings in Ramp and Rally, wet and dry routes in Landing at Normandy, and shelter markers in Through the Seawall. Collect the new dispatches before reaching each section's exit.
 
 ## Victory event
 
 On victory the page shows a continue card and dispatches a `CustomEvent` named `prologue:complete` on `window` once. The detail is `{ seconds }`: whole seconds on the sand, not counting time spent paused.
 
 A failed run does not dispatch the event. Pressing Continue does not dispatch it again.
+
+## Testing
+
+With Playwright and its WebKit browser installed, run `node tools/test-prologue-expansion.cjs` from the repository root. The test covers checkpoint retries, the new routes, touch and rotation, and the campaign completion relay using iPhone-sized WebKit emulation.
+
+In the master-password chapter menu, turn on Test mode and choose a level and either half. First-half practice ends at the original finish; second-half practice starts at its checkpoint. The entire level remains selectable. Second halves appear as unavailable until their chapter has been expanded.

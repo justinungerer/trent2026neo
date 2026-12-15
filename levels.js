@@ -6,6 +6,7 @@ window.TrentLevels = {
     {
       "id": "ramp-and-rally",
       "title": "Ramp and Rally",
+      "secondHalf": true,
       "lines": [
         "The ramp dropped and the sea came rushing in.",
         "A runner pressed a sealed dispatch into Trent’s hands.",
@@ -16,6 +17,7 @@ window.TrentLevels = {
       "id": "normandy-crossing",
       "title": "Landing at Normandy",
       "original": true,
+      "secondHalf": true,
       "lines": [
         "Trent held the dispatch close as he climbed the shingle ridge.",
         "Smoke drifted across the beach, hiding the obstacles ahead.",
@@ -25,6 +27,7 @@ window.TrentLevels = {
     {
       "id": "through-the-seawall",
       "title": "Through the Seawall",
+      "secondHalf": true,
       "lines": [
         "Behind the wall, the sea sounded a long way off.",
         "Two pages of the dispatch lay scattered near the breach.",

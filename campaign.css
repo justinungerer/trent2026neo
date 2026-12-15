@@ -566,9 +566,8 @@ body {
   pointer-events: none;
 }
 
-.chapter-level {
+.chapter-level, .chapter-half {
   grid-column: 1 / -1;
-  grid-row: 2;
   min-width: 0;
   width: 100%;
   min-height: 48px;
@@ -579,6 +578,9 @@ body {
   color: #fff4df;
   font: inherit;
 }
+
+.chapter-level { grid-row: 2; }
+.chapter-half { grid-row: 3; }
 
 #mission-menu:not([hidden]) {
   display: block;

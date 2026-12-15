@@ -38,7 +38,9 @@
   var FIRE_GAP = 0.42;
   var SOLDIER_RANGE = 640;
   var TOTAL_METERS = 80;
-  var stage = new URLSearchParams(location.search).get('stage');
+  var params = new URLSearchParams(location.search);
+  var stage = params.get('stage');
+  var practiceHalf = params.get('practiceHalf');
   var rally = stage === 'ramp-and-rally';
   var breach = stage === 'through-the-seawall';
   var dispatches = [];
@@ -117,6 +119,10 @@
   if (breach) dispatches = [{ x: 2400, y: 210 }, { x: 6400, y: 420 }, { x: 10500, y: 625 }];
   if (!rally && !breach) dispatches = [{ x: 2400, y: 410 }, { x: 6400, y: 260 }, { x: 10500, y: 560 }];
   if (!rally && !breach) document.getElementById('landing-goal').textContent = 'Recover all three dispatches and carry them across the shingle ground to the seawall.';
+  var firstGoalX = GOAL_X;
+  var secondHalf = false;
+  var crossingWindows = [];
+  var routeSigns = [];
   var mineCount = mines.length;
   for (var mineIndex = 0; mineIndex < mineCount; mineIndex++) {
     var extraMine = { x: START_X + 500 + mineIndex * (GOAL_X - START_X - 800) / mineCount, y: 180 + mineIndex % 4 * 150, r: 16 };
@@ -272,6 +278,16 @@
   }
 
   function resetWorld() {
+    if (secondHalf) {
+      keys.clear();
+      keyBrace = false;
+      bracePointer = false;
+      dragging = false;
+      dragId = null;
+      dragX = 0;
+      dragY = 0;
+      stickKnob.style.transform = '';
+    }
     dispatches.forEach(function (item) { item.taken = false; });
     hearts.forEach(function (item) { item.taken = false; });
     mines.forEach(function (mine) { mine.spent = false; });
@@ -279,7 +295,7 @@
     nextWave = 1.2;
     waveLane = 0;
     cameraY = 0;
-    player.x = START_X;
+    player.x = secondHalf ? firstGoalX + 80 : START_X;
     player.y = START_Y;
     frameCamera();
     player.stumbles = 0;
@@ -484,7 +500,7 @@
   }
 
   function metersLeft() {
-    var span = GOAL_X - START_X;
+    var span = GOAL_X - (secondHalf ? firstGoalX + 80 : START_X);
     var left = Math.max(0, GOAL_X - player.x);
     return Math.round((left / span) * TOTAL_METERS);
   }
@@ -519,7 +535,8 @@
   }
 
   function beginRun() {
-    resetWorld();
+    if (practiceHalf === 'second' && !secondHalf) beginSecondHalf();
+    else resetWorld();
     runStart = performance.now();
     pauseAccum = 0;
     state = 'play';
@@ -528,7 +545,7 @@
     loseSheet.hidden = true;
     winSheet.hidden = true;
     winHoldEl.hidden = true;
-    say('On the beach.');
+    say(secondHalf ? 'At the checkpoint.' : 'On the beach.');
   }
 
   function openPause() {
@@ -568,15 +585,124 @@
     var copy;
     if (state === 'lose' || state === 'win') return;
     copy = document.getElementById('lose-copy');
-    if (copy) copy.textContent = 'Three stumbles. Trent gets up at the landing craft and can try the beach again.';
+    document.querySelector('#lose-sheet h1').textContent = secondHalf ? 'Back at the checkpoint' : 'Back on the ramp';
+    if (copy) copy.textContent = secondHalf
+      ? 'Three stumbles. Retry from the checkpoint with a fresh supply of bullets.'
+      : 'Three stumbles. Trent gets up at the landing craft and can try the beach again.';
     state = 'lose';
     loseSheet.hidden = false;
-    say('Three stumbles. Back at the landing craft.');
+    say(secondHalf ? 'Three stumbles. Back to the checkpoint.' : 'Three stumbles. Back at the landing craft.');
+  }
+
+  function beginSecondHalf() {
+    var span = firstGoalX - START_X;
+    var start = firstGoalX + 80;
+    var length = span - 80;
+    var occupied;
+    var i;
+    secondHalf = true;
+    MIN_X = firstGoalX + 30;
+    GOAL_X = firstGoalX + span;
+    WALL_X = GOAL_X + 42;
+    obstacles = [];
+    mines = [];
+    packs = [];
+    hearts = [];
+    dispatches = [];
+    smokes = [];
+    puffs = [];
+    crossingWindows = [];
+    routeSigns = [];
+
+    if (!rally && !breach) {
+      var openingWidth = 480;
+      var firstOpening = start + length * .31;
+      var secondOpening = start + length * .69;
+      var wallStart = start + 350;
+      var wallEnd = GOAL_X - 350;
+      [start + 240, firstOpening + 280, secondOpening + 280].forEach(function (x) {
+        routeSigns.push(
+          { x: x, y: 190, label: 'DRY ROUTE', color: '#f5d894' },
+          { x: x, y: 650, label: 'WET ROUTE', color: '#b7e7ee' }
+        );
+      });
+      obstacles.push(
+        { kind: 'log', x: wallStart, y: 398, w: firstOpening - openingWidth / 2 - wallStart, h: 44 },
+        { kind: 'log', x: firstOpening + openingWidth / 2, y: 398, w: secondOpening - firstOpening - openingWidth, h: 44 },
+        { kind: 'log', x: secondOpening + openingWidth / 2, y: 398, w: wallEnd - secondOpening - openingWidth / 2, h: 44 }
+      );
+      dispatches = [
+        { x: firstOpening, y: 420 },
+        { x: secondOpening, y: 420 },
+        { x: GOAL_X - 550, y: 420 }
+      ];
+    } else {
+      for (i = 0; i < 3; i++) {
+        var center = start + length * ((i + .7) / 3.4);
+        var lane = [170, 600, 300][i];
+        obstacles.push(
+          { kind: 'hedgehog', x: center - 170, y: Math.max(50, lane - 90), r: 27, cover: true },
+          { kind: 'hedgehog', x: center + 170, y: Math.min(BEACH_W - 50, lane + 90), r: 27, cover: true }
+        );
+        dispatches.push({ x: center + 240, y: lane, label: breach ? 'SHELTER ' + (i + 1) : 'DISPATCH' });
+        if (rally) crossingWindows.push({ x: center, y: lane, phase: i * 2.4 });
+      }
+    }
+
+    for (i = 0; i < 9; i++) {
+      var x = start + length * ((i + 1) / 10);
+      if (!rally && !breach) {
+        var laneY = i % 2 ? 190 : 650;
+        obstacles.push({ kind: 'hedgehog', x: x, y: laneY, r: 26 });
+      } else {
+        obstacles.push({ kind: 'hedgehog', x: x, y: i % 2 ? 700 : 110, r: 26 });
+      }
+      if (i % 3 === 1) hearts.push({ x: x + 120, y: i % 2 ? 560 : 280, r: 18 });
+      if (i % 3 === 0) packs.push({ x: x + 120, y: i % 2 ? 280 : 560, r: 14 });
+    }
+    if (!rally && !breach) {
+      [.15, .4, .6, .85].forEach(function (fraction, index) {
+        var x = start + length * fraction;
+        var dry = index % 2 ? 220 : 55;
+        var wet = index % 2 ? 650 : 515;
+        obstacles.push(
+          { kind: 'wire', x: x, y: 0, w: 44, h: dry },
+          { kind: 'wire', x: x, y: dry + 150, w: 44, h: wet - dry - 150 },
+          { kind: 'wire', x: x, y: wet + 150, w: 44, h: BEACH_W - wet - 150 }
+        );
+      });
+    } else if (breach) {
+      [.21, .47, .74].forEach(function (fraction, index) {
+        var x = start + length * fraction;
+        var gap = [500, 500, 220][index];
+        obstacles.push(
+          { kind: 'wire', x: x, y: 0, w: 44, h: gap },
+          { kind: 'wire', x: x, y: gap + 220, w: 44, h: BEACH_W - gap - 220 }
+        );
+      });
+    }
+    occupied = [];
+    packs.concat(hearts, dispatches).forEach(function (item) {
+      if (!placePickup(item, occupied)) throw new Error('No open position in the prologue continuation');
+      occupied.push(item);
+    });
+    resetWorld();
+    hintEl.hidden = false;
+    hintEl.textContent = rally
+      ? 'Checkpoint: follow the foam through three crossings and collect the dispatches.'
+      : breach
+        ? 'Checkpoint: follow the dispatches between shelters to the exit.'
+        : 'Checkpoint: choose the wet or dry route; cross between them at the openings.';
+    say('Checkpoint reached. Your health and bullets are restored.');
   }
 
   function win() {
     var seconds;
     if (state === 'win') return;
+    if (!secondHalf && practiceHalf !== 'first') {
+      beginSecondHalf();
+      return;
+    }
     seconds = Math.max(0, Math.round(elapsedMs() / 1000));
     state = 'win';
     player.x = GOAL_X;
@@ -621,7 +747,8 @@
     spots = spots.filter(function (spot) { return spot.x < GOAL_X; });
     spots = spots.concat(spots.map(function (spot) { return Object.assign({}, spot); }));
     spots.forEach(function (spot, index) {
-      spot.x = START_X + 650 + index * (GOAL_X - START_X - 1050) / spots.length;
+      var start = secondHalf ? firstGoalX + 80 : START_X;
+      spot.x = start + 650 + index * (GOAL_X - start - 1050) / spots.length;
       spot.y = 90 + index % 5 * 150;
     });
     var list = [];
@@ -856,10 +983,22 @@
       remove = false;
       hitR = 0;
       if (h.kind === 'gunfire') {
+        var oldX = h.x;
+        var oldY = h.y;
         h.life -= dt;
         h.x += h.vx * dt;
         h.y += h.vy * dt;
         hitR = 22;
+        if (secondHalf) {
+          var steps = Math.max(1, Math.ceil(Math.hypot(h.x - oldX, h.y - oldY) / 12));
+          for (var step = 1; step <= steps && !remove; step++) {
+            var x = oldX + (h.x - oldX) * step / steps;
+            var y = oldY + (h.y - oldY) * step / steps;
+            remove = obstacles.some(function (obstacle) {
+              return obstacle.cover && hitsObstacle(obstacle, x, y);
+            });
+          }
+        }
         if (h.life <= 0 || h.y < -40 || h.y > BEACH_W + 40 || h.x < MIN_X - 240 || h.x > WALL_X + 80) remove = true;
       } else if (h.kind === 'grenade') {
         h.t += dt;
@@ -1045,6 +1184,19 @@
       return;
     }
     if (state !== 'play') return;
+    if (secondHalf && rally) {
+      var crossing = crossingWindows.find(function (window) {
+        return Math.abs(player.x - window.x) < 100;
+      });
+      if (crossing && Math.abs(player.y - crossing.y) <= 85) {
+        surfHold = -1;
+        return;
+      }
+      if (crossing && (seaTime + crossing.phase) % 8 < 3.2) {
+        pushBack(160 * dt);
+        movementNotice = 'Surf ahead. Follow the clear strip or hold Brace.';
+      }
+    }
     hit = crestTouchIndex();
     if (hit >= 0) surfHold = hit;
     if (!heldInZone()) {
@@ -1184,8 +1336,9 @@
     if (waves.length || seaTime < nextWave) return;
     var ys = [0.72, 0.27, 0.55, 0.38];
     var reach = clamp(cameraY + (cssH * ys[waveLane % ys.length] - sandTop) / scale, 75, BEACH_W - 75);
+    if (secondHalf && !rally && !breach) reach = 650;
     waves = [{ x0: cameraX, x1: cameraX + cssW / scale + 25, born: seaTime,
-      reach: reach, amp: [94, 134, 112, 120][waveLane % 4], push: 360,
+      reach: reach, amp: secondHalf && !rally && !breach ? 110 : [94, 134, 112, 120][waveLane % 4], push: 360,
       paint: crypto.getRandomValues(surfRandom)[0] % surfArt.length }];
     waveLane++;
     nextWave = seaTime + cssW / scale / SURF_SPEED + 2;
@@ -1258,6 +1411,44 @@
     var top = worldToY(0);
     if (top > 0) ctx.drawImage(beachImg, 0, 0, iw, split, x, 0, width, top + 1);
     ctx.drawImage(beachImg, 0, split, iw, ih - split, x, top, width, BEACH_W * scale);
+  }
+
+  function drawContinuationCues() {
+    if (!secondHalf) return;
+    ctx.save();
+    if (rally) {
+      crossingWindows.forEach(function (window) {
+        var x = worldToX(window.x - 100);
+        var width = 200 * scale;
+        if (x + width < 0 || x > cssW) return;
+        var active = (seaTime + window.phase) % 8 < 3.2;
+        ctx.fillStyle = active ? 'rgba(190, 225, 228, .42)' : 'rgba(190, 225, 228, .17)';
+        ctx.fillRect(x, worldToY(0), width, BEACH_W * scale);
+        ctx.fillStyle = 'rgba(255, 246, 191, .58)';
+        ctx.fillRect(x, worldToY(window.y - 85), width, 170 * scale);
+        ctx.strokeStyle = '#f6ffff';
+        ctx.lineWidth = 3;
+        ctx.strokeRect(x, worldToY(window.y - 85), width, 170 * scale);
+      });
+    } else if (!breach) {
+      routeSigns.forEach(function (sign) {
+        var x = worldToX(sign.x);
+        var y = worldToY(sign.y);
+        if (x < -100 || x > cssW + 100) return;
+        ctx.fillStyle = sign.color;
+        ctx.strokeStyle = '#263d46';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(x, y, 13, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.textAlign = 'center';
+        ctx.font = 'bold 15px system-ui';
+        ctx.strokeText(sign.label, x, y - 22);
+        ctx.fillText(sign.label, x, y - 22);
+      });
+    }
+    ctx.restore();
   }
 
   function drawCraft() {
@@ -1580,7 +1771,7 @@
       ctx.fillStyle = '#fff3c7';
       ctx.textAlign = 'center';
       ctx.font = 'bold 13px system-ui';
-      ctx.fillText('DISPATCH', worldToX(item.x), worldToY(item.y) - 34);
+      ctx.fillText(item.label || 'DISPATCH', worldToX(item.x), worldToY(item.y) - 34);
     });
     hearts.forEach(function (item) {
       if (!item.taken) drawPainted(heartImg, item.x, item.y, 46);
@@ -1864,6 +2055,7 @@
     ctx.clearRect(0, 0, cssW, cssH);
     ctx.translate(jx, jy);
     drawBeach();
+    drawContinuationCues();
     drawObstacles();
     drawCraft();
     drawWall();
