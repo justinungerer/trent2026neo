@@ -311,7 +311,7 @@ button:focus-visible {
 }
 
 .action-stack { display: flex; flex-direction: column; gap: 8px; }
-#map, #close-map { min-height: 44px; padding: 8px 18px; border: 2px solid #e6c98a; border-radius: 12px; background: #efe6d6; color: #302719; font-weight: 800; }
+#map, #close-map, #map-history { min-height: 44px; padding: 8px 18px; border: 2px solid #e6c98a; border-radius: 12px; background: #efe6d6; color: #302719; font-weight: 800; }
 .map-sheet { background: #101820; color: #f1e4ce; display: flex; flex-direction: column; gap: 8px; }
 .map-sheet header { display: flex; align-items: center; justify-content: space-between; width: 100%; gap: 12px; }
 .map-sheet h2, .map-sheet p { margin: 0; font-size: 15px; }

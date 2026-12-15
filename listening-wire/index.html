@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#141810">
   <title>The Listening Wire</title>
-  <link rel="stylesheet" href="style.css?v=exploration-map">
+  <link rel="stylesheet" href="style.css?v=continuation-map">
 </head>
 <body>
   <main class="stage">
@@ -58,7 +58,7 @@
     </div>
 
     <section id="map-sheet" class="sheet map-sheet" role="dialog" aria-modal="true" aria-labelledby="map-title" hidden>
-      <header><h2 id="map-title">Explored passages</h2><button type="button" id="close-map">Return to game</button></header>
+      <header><h2 id="map-title">Explored passages</h2><button type="button" id="map-history" hidden>Previous map</button><button type="button" id="close-map">Return to game</button></header>
       <canvas id="maze-map" aria-label="Maze map with objective markers, explored passages and walls, and a red player arrow. Light green marks unexplored openings. The exit appears from the start and turns green when unlocked."></canvas>
       <p id="map-objectives"></p>
     </section>
@@ -99,7 +99,7 @@
     <p id="status" class="sr" role="status"></p>
   </main>
   <script src="../orientation.js?v=brief-bullets"></script>
-<script src="../mission-bonus.js?v=film2"></script><script src="game.js?v=brief-bullets"></script>
+<script src="../mission-bonus.js?v=film2"></script><script src="game.js?v=second-half"></script>
 <script src="../level-retry.js"></script>
 <script src="../playlist.js?v=chapter-level-music"></script><script src="../sfx.js?v=main-foley"></script><script src="../game-audio.js?v=foley"></script></body>
 </html>

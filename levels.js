@@ -242,6 +242,7 @@ window.TrentLevels = {
     {
       "id": "the-listening-post",
       "title": "The Listening Post",
+      "secondHalf": true,
       "videoVersion": "rudolph-recapture",
       "filmSeconds": 34,
       "lines": [
@@ -255,6 +256,7 @@ window.TrentLevels = {
       "id": "corridor-route",
       "title": "The Corridor",
       "original": true,
+      "secondHalf": true,
       "lines": [
         "The message from the listening post pointed farther into the outpost.",
         "Trent followed the corridor as footsteps echoed around the bends.",
@@ -264,6 +266,7 @@ window.TrentLevels = {
     {
       "id": "gatehouse-code",
       "title": "Rudolph’s Cell",
+      "secondHalf": true,
       "videoVersion": "rudolph-rescue",
       "lines": [
         "At the gatehouse, Trent learned that the guards had locked Rudolph in a cell.",

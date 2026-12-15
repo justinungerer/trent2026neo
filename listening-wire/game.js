@@ -34,7 +34,9 @@
   var PATROL_STEPS = [[1, 0], [0, 1], [-1, 0], [0, -1]];
   var MAX_HEALTH = 5 + (window.TrentMissionBonus || 0);
   var MAX_ARMOR = 3;
-  var stage = new URLSearchParams(location.search).get('stage');
+  var params = new URLSearchParams(location.search);
+  var stage = params.get('stage');
+  var practiceHalf = params.get('practiceHalf');
   var listening = stage === 'the-listening-post';
   var gatehouse = stage === 'gatehouse-code';
   var maze = listening ? { width: 21, height: 17, seed: 2028, shortcuts: 4, baseGuards: 18 } :
@@ -42,12 +44,23 @@
       { width: 25, height: 19, seed: 1944, shortcuts: 6, baseGuards: 26 };
   var MAP_W = maze.width;
   var MAP_H = maze.height;
-  var dispatchesNeeded = gatehouse ? 0 : listening ? 1 : 3;
+  var firstMapWidth = MAP_W;
+  var firstDispatches = gatehouse ? 0 : listening ? 1 : 3;
+  var dispatchesNeeded = firstDispatches;
   var dispatchesFound = 0;
   var hasCellKey = false;
   var rudolphFreed = false;
   var closedCellTex = null;
   var openCellTex = null;
+  var secondHalf = false;
+  var checkpointDiscovered = [];
+  var checkpointPlayed = 0;
+  var firstLevel;
+  var continuation;
+  var rudolphImg = new Image();
+  rudolphImg.src = '../chapter-2/art/rudolph.webp';
+  var radioImg = new Image();
+  radioImg.src = '../shelf-escape/art/props/field-radio.webp';
   var armorImg = new Image();
   armorImg.src = 'art/painted-body-armor.webp';
   var dispatchImg = new Image();
@@ -74,6 +87,12 @@
     document.getElementById('map-objectives').textContent = 'D = dispatch · E = exit · Green = collected or unlocked';
     document.getElementById('wire-win-title').textContent = 'Dispatches secured';
   }
+  if (practiceHalf === 'second') document.getElementById('corridor-stage-goal').textContent =
+    gatehouse ? 'Lead Rudolph through the service passage to the green exit.'
+      : listening ? 'Find the new radio-room dispatch and reach the green exit.'
+        : 'Collect the three new dispatches and open the return shortcut.';
+  var firstMapLegend = document.getElementById('map-objectives').textContent;
+  var mapHistory = false;
 
   var KINDS = [
     { name: 'Soldier', move: 1.05, range: 6.4, wait: 1.55, shot: 4.6, hold: 2.5, h: 0.86, hp: 1, art: 'rifleman' },
@@ -454,6 +473,56 @@
     };
   }
 
+  function makeContinuation() {
+    var width = 21, height = 17, offset = firstMapWidth + 1;
+    var map = firstLevel.map.map(function (row) {
+      return row.map(function (tile) { return tile === 2 ? 0 : tile; }).concat(new Array(width + 1).fill(1));
+    });
+    function point(x, y) { return { x: offset + x + 0.5, y: y + 0.5 }; }
+    function horizontal(y, from, to) {
+      for (var x = from; x <= to; x++) map[y][offset + x] = 0;
+    }
+    function vertical(x, from, to) {
+      for (var y = from; y <= to; y++) map[y][offset + x] = 0;
+    }
+    horizontal(1, 1, 19); horizontal(7, 1, 19); horizontal(15, 1, 19);
+    vertical(1, 1, 15); vertical(19, 1, 15);
+    vertical(9, 1, 9); vertical(9, 12, 15);
+    vertical(3, 1, 3); vertical(15, 1, 5); horizontal(5, 14, 16);
+    vertical(17, 7, 15);
+    var destination = point(gatehouse ? 19 : 1, 15);
+    map[Math.floor(destination.y)][Math.floor(destination.x)] = 2;
+    var objectives = firstLevel.pickups.filter(function (p) {
+      return p.kind === 'dispatch' || p.kind === 'key';
+    }).map(function (p) { return { x: p.x, y: p.y, kind: p.kind, completed: true }; });
+    function pickup(x, y, kind, n, shortcut) {
+      var p = point(x, y);
+      objectives.push({ x: p.x, y: p.y, kind: kind, n: n, bob: 0, opensShortcut: !!shortcut });
+    }
+    if (listening) pickup(15, 5, 'dispatch');
+    else if (!gatehouse) {
+      pickup(3, 3, 'dispatch');
+      pickup(9, 7, 'dispatch', 0, true);
+      pickup(17, 15, 'dispatch');
+      pickup(17, 13, 'ammo', 4);
+    }
+    pickup(5, 1, 'ammo', 4);
+    pickup(19, 9, 'health', 1);
+    var guardPositions = [[9, 1], [19, 5], [5, 7], [17, 9], [13, 15]];
+    return {
+      map: map, exitX: destination.x, exitY: destination.y,
+      startX: offset + 1.5, startY: 1.5, faceX: 1, faceY: 0,
+      cell: firstLevel.cell, pickups: objectives,
+      enemies: guardPositions.map(function (xy, index) {
+        var p = point(xy[0], xy[1]);
+        return { x: p.x, y: p.y, kind: index % 3, bob: index * 0.73 };
+      }),
+      offset: offset,
+      radio: listening ? point(15, 5) : null,
+      shortcutOpen: false
+    };
+  }
+
   function placeRudolphCell(map, cells, farthest, placed, pickups) {
     // Put the cell at a dead end and paint the wall opposite the approach.
     var candidates = cells.filter(function (cell) {
@@ -507,10 +576,14 @@
   function paintMap() {
     var g = mapCanvas.getContext('2d');
     var size = 24;
-    mapCanvas.width = MAP_W * size;
+    var viewStart = secondHalf && !mapHistory ? firstMapWidth + 1 : 0;
+    var viewWidth = secondHalf ? (mapHistory ? firstMapWidth : 21) : MAP_W;
+    mapCanvas.width = viewWidth * size;
     mapCanvas.height = MAP_H * size;
     g.fillStyle = '#101820';
     g.fillRect(0, 0, mapCanvas.width, mapCanvas.height);
+    g.save();
+    g.translate(-viewStart * size, 0);
     discovered.forEach(function (key) {
       var xy = key.split(',').map(Number), x = xy[0], y = xy[1];
       g.fillStyle = MAP[y][x] === 1 ? '#a99c83' : '#e8d7b6';
@@ -531,13 +604,19 @@
       drawObjectiveMarker(g, size, p, p.kind === 'key' ? 'K' : 'D', p.kind === 'key' ? '#ffdc75' : '#d9acff', collected);
     });
     if (LEVEL.cell) drawObjectiveMarker(g, size, LEVEL.cell, 'R', '#81e9ff', rudolphFreed);
-    drawObjectiveMarker(g, size, { x: EXIT_X, y: EXIT_Y }, 'E', '#ffb080', exitUnlocked());
+    if (secondHalf && mapHistory) {
+      drawObjectiveMarker(g, size, { x: firstLevel.exitX, y: firstLevel.exitY }, 'E', '#ffb080', true);
+    } else drawObjectiveMarker(g, size, { x: EXIT_X, y: EXIT_Y }, 'E', '#ffb080', exitUnlocked());
     g.save();
     g.translate((Math.floor(player.x) + 0.5) * size, (Math.floor(player.y) + 0.5) * size);
     g.rotate(Math.atan2(player.dirY, player.dirX));
     g.fillStyle = '#e63131';
     g.beginPath(); g.moveTo(10, 0); g.lineTo(-7, -7); g.lineTo(-7, 7); g.closePath(); g.fill();
     g.restore();
+    g.restore();
+    document.getElementById('map-objectives').textContent = secondHalf && !mapHistory
+      ? (gatehouse ? 'Rudolph follows · E = exit' : 'D = new dispatch · E = exit · Green = complete or unlocked')
+      : firstMapLegend;
   }
 
   function drawObjectiveMarker(g, size, point, label, color, complete) {
@@ -556,6 +635,9 @@
     if (state !== 'play') return;
     releasePad();
     state = 'map';
+    mapHistory = false;
+    document.getElementById('map-history').hidden = !secondHalf;
+    document.getElementById('map-history').textContent = 'Previous map';
     paintMap();
     mapSheet.hidden = false;
     document.getElementById('close-map').focus();
@@ -777,7 +859,8 @@
     var p;
     for (i = 0; i < LEVEL.pickups.length; i++) {
       p = LEVEL.pickups[i];
-      list.push({ x: p.x, y: p.y, kind: p.kind, n: p.n, bob: p.bob });
+      if (p.completed) continue;
+      list.push({ x: p.x, y: p.y, kind: p.kind, n: p.n, bob: p.bob, opensShortcut: p.opensShortcut });
     }
     return list;
   }
@@ -790,8 +873,8 @@
   }
 
   function resetPlayer() {
-    player.x = 1.5;
-    player.y = 1.5;
+    player.x = secondHalf ? LEVEL.startX : 1.5;
+    player.y = secondHalf ? LEVEL.startY : 1.5;
     aim(LEVEL.faceX, LEVEL.faceY);
   }
 
@@ -808,6 +891,20 @@
   }
 
   function beginRun() {
+    if (practiceHalf === 'second') {
+      checkpointDiscovered = [];
+      checkpointPlayed = 0;
+      victorySent = false;
+      beginContinuation();
+      return;
+    }
+    secondHalf = false;
+    LEVEL = firstLevel;
+    MAP = firstLevel.map;
+    MAP_W = firstMapWidth;
+    EXIT_X = firstLevel.exitX;
+    EXIT_Y = firstLevel.exitY;
+    dispatchesNeeded = firstDispatches;
     dispatchesFound = 0;
     hasCellKey = false;
     rudolphFreed = false;
@@ -838,9 +935,44 @@
     winSheet.hidden = true;
     loseSheet.hidden = true;
     hintEl.hidden = false;
+    hintEl.textContent = 'The green door is the listening post';
     toastEl.hidden = true;
     renderHud();
     say('Wire room. Health ' + health + '. Bullets ' + ammo + '.');
+  }
+
+  function beginContinuation() {
+    secondHalf = true;
+    LEVEL = makeContinuation();
+    MAP = LEVEL.map;
+    MAP_W = firstMapWidth + 22;
+    EXIT_X = LEVEL.exitX;
+    EXIT_Y = LEVEL.exitY;
+    dispatchesNeeded = firstDispatches + (gatehouse ? 0 : listening ? 1 : 3);
+    dispatchesFound = firstDispatches;
+    hasCellKey = gatehouse;
+    rudolphFreed = gatehouse;
+    discovered = new Set(checkpointDiscovered);
+    resetPlayer();
+    revealTile(Math.floor(player.x), Math.floor(player.y));
+    continuation = { follower: gatehouse ? { x: player.x, y: player.y, trail: [] } : null };
+    enemies = freshEnemies();
+    pickups = freshPickups();
+    shots = []; bursts = [];
+    health = MAX_HEALTH; armor = 0; ammo = readStartAmmo();
+    played = checkpointPlayed;
+    cool = flash = kick = shake = walk = moving = hurtT = toastT = 0;
+    dryNoted = false;
+    state = 'play';
+    releasePad();
+    key.forward = key.back = key.left = key.right = key.fire = false;
+    mapSheet.hidden = startSheet.hidden = pauseSheet.hidden = winSheet.hidden = loseSheet.hidden = true;
+    hintEl.hidden = false;
+    hintEl.textContent = gatehouse ? 'Lead Rudolph through the service passage'
+      : listening ? 'Find the dispatch in the radio room' : 'Find the three new dispatches';
+    renderHud();
+    showToast('Checkpoint reached. Health and bullets restored.');
+    lastFrame = performance.now();
   }
 
   function openPause() {
@@ -859,6 +991,10 @@
 
   function giveUp() {
     if (state !== 'pause') return;
+    if (secondHalf && params.has('sequence') && params.has('runId')) {
+      beginContinuation();
+      return;
+    }
     state = 'title';
     pauseSheet.hidden = true;
     startSheet.hidden = false;
@@ -876,10 +1012,16 @@
   function win() {
     var seconds;
     if (state === 'win' || state === 'lose') return;
+    if (!secondHalf && practiceHalf !== 'first') {
+      checkpointDiscovered = Array.from(discovered);
+      checkpointPlayed = played;
+      beginContinuation();
+      return;
+    }
     seconds = Math.max(0, Math.round(played));
     state = 'win';
     releasePad();
-    winTimeEl.textContent = 'Through in ' + seconds + ' seconds.';
+    winTimeEl.textContent = (secondHalf && listening ? 'Rudolph was recaptured. ' : '') + 'Through in ' + seconds + ' seconds.';
     winSheet.hidden = false;
     say((gatehouse ? 'Rudolph is free. ' : 'Dispatches secured. ') + seconds + ' seconds.');
     if (!victorySent) {
@@ -904,7 +1046,8 @@
     health = 0;
     releasePad();
     loseSheet.hidden = false;
-    say('Health is gone. The listening post is still ahead.');
+    document.getElementById('again').textContent = secondHalf ? 'Retry checkpoint' : 'Try the corridor again';
+    say(secondHalf ? 'Health is gone. Retry from the checkpoint.' : 'Health is gone. The listening post is still ahead.');
   }
 
   function renderHud() {
@@ -1171,7 +1314,13 @@
         pickups.splice(i, 1);
         dispatchesFound++;
         if (window.TrentSfx) window.TrentSfx.play('paper');
-        showToast('Dispatches: ' + dispatchesFound + '/' + dispatchesNeeded + '.');
+        if (secondHalf && p.opensShortcut) {
+          MAP[10][LEVEL.offset + 9] = 0;
+          MAP[11][LEVEL.offset + 9] = 0;
+          LEVEL.shortcutOpen = true;
+          showToast('Dispatch secured. The return shortcut is open.');
+        } else showToast('Dispatches: ' + (dispatchesFound - (secondHalf ? firstDispatches : 0)) +
+          '/' + (dispatchesNeeded - (secondHalf ? firstDispatches : 0)) + '.');
         continue;
       }
       if (p.kind === 'key') {
@@ -1291,7 +1440,33 @@
   }
 
   function exitUnlocked() {
+    if (gatehouse && secondHalf) {
+      return rudolphFreed && Math.hypot(continuation.follower.x - EXIT_X, continuation.follower.y - EXIT_Y) < 0.9;
+    }
     return gatehouse ? rudolphFreed : dispatchesFound === dispatchesNeeded;
+  }
+
+  function updateFollower(dt) {
+    if (!secondHalf || !continuation.follower) return;
+    var follower = continuation.follower;
+    var tail = follower.trail.length ? follower.trail[follower.trail.length - 1] : follower;
+    if (Math.hypot(player.x - tail.x, player.y - tail.y) > 0.15) {
+      follower.trail.push({ x: player.x, y: player.y });
+    }
+    var remaining = dt * 3.2;
+    while (follower.trail.length && remaining > 0) {
+      var target = follower.trail[0];
+      var dx = target.x - follower.x, dy = target.y - follower.y;
+      var distance = Math.hypot(dx, dy);
+      if (distance <= remaining) {
+        follower.x = target.x; follower.y = target.y;
+        follower.trail.shift(); remaining -= distance;
+      } else {
+        follower.x += dx / distance * remaining;
+        follower.y += dy / distance * remaining;
+        remaining = 0;
+      }
+    }
   }
 
   function atExit() {
@@ -1322,6 +1497,7 @@
       tryMove(-player.dirX * speed * 0.82, -player.dirY * speed * 0.82);
       walked = true;
     }
+    updateFollower(dt);
     discoverTile();
     moving = walked ? 1 : 0;
     if (walked && !reduceMotion()) walk += dt * 9;
@@ -1351,8 +1527,9 @@
     if (state === 'play' && atExit()) {
       if (exitUnlocked()) win();
       else if (toastT <= 0) {
-        showToast(gatehouse ? 'Exit locked. Free Rudolph first.' :
-          'Exit locked. Dispatches: ' + dispatchesFound + '/' + dispatchesNeeded + '.');
+        showToast(gatehouse ? (secondHalf ? 'Wait for Rudolph at the exit.' : 'Exit locked. Free Rudolph first.') :
+          'Exit locked. Dispatches: ' + (dispatchesFound - (secondHalf ? firstDispatches : 0)) +
+          '/' + (dispatchesNeeded - (secondHalf ? firstDispatches : 0)) + '.');
       }
     }
   }
@@ -1562,6 +1739,15 @@
     var e;
     var p;
     var bob = reduceMotion() ? 0 : 1;
+    if (secondHalf && LEVEL.radio && radioImg.naturalWidth) {
+      list.push({ img: radioImg, x: LEVEL.radio.x, y: LEVEL.radio.y, h: 0.7, w: 1, a: 1,
+        d: Math.pow(LEVEL.radio.x - player.x, 2) + Math.pow(LEVEL.radio.y - player.y, 2) });
+    }
+    if (secondHalf && continuation.follower && rudolphImg.naturalWidth) {
+      var follower = continuation.follower;
+      list.push({ img: rudolphImg, x: follower.x, y: follower.y, h: 0.8, w: 1.4, a: 1,
+        d: Math.pow(follower.x - player.x, 2) + Math.pow(follower.y - player.y, 2) });
+    }
     for (i = 0; i < enemies.length; i++) {
       e = enemies[i];
       if (!e.alive) continue;
@@ -1823,12 +2009,20 @@
   window.addEventListener('pagehide', function () { openPause(); });
 
   document.getElementById('map').addEventListener('click', openMap);
+  document.getElementById('map-history').addEventListener('click', function () {
+    mapHistory = !mapHistory;
+    this.textContent = mapHistory ? 'Current map' : 'Previous map';
+    paintMap();
+  });
   document.getElementById('close-map').addEventListener('click', closeMap);
   document.getElementById('start').addEventListener('click', beginRun);
   document.getElementById('resume').addEventListener('click', closePause);
   document.getElementById('give-up').addEventListener('click', giveUp);
   document.getElementById('retry').addEventListener('click', beginRun);
-  document.getElementById('again').addEventListener('click', beginRun);
+  document.getElementById('again').addEventListener('click', function () {
+    if (secondHalf) beginContinuation();
+    else beginRun();
+  });
   document.getElementById('pause').addEventListener('click', function () {
     if (state === 'play') openPause();
     else if (state === 'pause') closePause();
@@ -1846,6 +2040,7 @@
   }
 
   LEVEL = makeLevel();
+  firstLevel = LEVEL;
   MAP = LEVEL.map;
   EXIT_X = LEVEL.exitX;
   EXIT_Y = LEVEL.exitY;

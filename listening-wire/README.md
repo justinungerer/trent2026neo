@@ -51,9 +51,15 @@ With bullets left, a soldier in the way shoves Trent back. With an empty gun, Tr
 
 Recover one dispatch in The Listening Post and three in The Corridor. In Rudolph’s Cell, collect the painted key and approach the barred cell to open it and free Rudolph. The green exit stays locked until the level’s objectives are complete.
 
+The original exit is a checkpoint. Continue into a new radio-room branch, a
+three-dispatch patrol loop with a return shortcut, or a service passage where
+the already-freed Rudolph follows Trent. The previous map exploration remains
+visible using Previous map while new passages stay fogged. Losing in the continuation restores
+the checkpoint and starting resources; restarting the minigame starts over.
+
 ## Victory event
 
-On a win the page shows a short card and dispatches a `CustomEvent` named `listening-wire:complete` on `window` once. The detail is `{ seconds }`: whole seconds spent in the maze, not counting time spent paused.
+After the continuation, the page shows a short card and dispatches a `CustomEvent` named `listening-wire:complete` on `window` once. The detail is `{ seconds }`: whole seconds spent in the maze, not counting time spent paused. Test-mode half practice ends after the selected half.
 
 A hit does not dispatch the event. Running out of health does not dispatch the event. Give up does not dispatch the event. Walk it again starts a fresh maze and allows the event again on the next win.
 
