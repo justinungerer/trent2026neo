@@ -24,7 +24,7 @@ const hooks = `
 window.yardTest = {
  snapshot:()=>({mode,secondHalf,midpointTime,hull:run.player.hull,macUses:run.macUses,count:run.count,
   mail:run.mail.map(m=>({x:m.x,y:m.y,taken:m.taken})),player:{x:run.player.x,y:run.player.y},
-  companion:run.rudolph&&{x:run.rudolph.x,y:run.rudolph.y,waiting:run.rudolph.waiting},
+  companion:run.rudolph&&{x:Math.round(run.rudolph.x),y:Math.round(run.rudolph.y),waiting:run.rudolph.waiting},
   target:run.guards.indexOf(nearestGuard(run.player)),macTarget:run.mac&&run.guards.indexOf(run.mac.target)}),
  oldEnd:(elapsed=0)=>{
   run.time=elapsed;
@@ -54,11 +54,17 @@ window.yardTest = {
   update(.05);
  },
  drive:(limit,firstOnly=false)=>{
-  let waypoint=null,previous=null,nextPlan=0,elapsed=0;
+  let waypoint=null,previous=null,nextPlan=0,elapsed=0,escort=false;
   for(let i=0;i<limit*20&&mode==='play';i++){
    const p=run.player;
    p.shield=run.time+5;
-   const target=run.mail.find(m=>!m.taken)||activeDepot;
+   if(secondHalf&&stable&&run.rudolph&&run.rudolph.waiting&&run.macUses>0&&!run.mac&&run.guards.some(g=>!g.fleeing&&distance(g,run.rudolph)<95))sendMac();
+   if(secondHalf&&stable&&run.rudolph){
+    if(distance(p,activeDepot)<35&&distance(run.rudolph,activeDepot)>=65)escort=true;
+    if(distance(p,run.rudolph)<65)escort=false;
+   }
+   const chaser=secondHalf&&stable&&run.guards.find(g=>g.spotlightChase&&!g.fleeing&&distance(g,run.rudolph)<140);
+   const target=chaser||(run.mail.find(m=>!m.taken)||(escort?run.rudolph:activeDepot));
    if(target!==previous||run.time>=nextPlan||!waypoint||distance(p,waypoint)<8){
     waypoint=clearPath(p,target,radius)?target:nextWaypoint(p,target,radius);
     nextPlan=run.time+.4;previous=target;
@@ -135,7 +141,7 @@ async function start(page) {
     const state = await page.evaluate(() => yardTest.snapshot());
     assert.equal(state.secondHalf,true,JSON.stringify(state));
     const second = await page.evaluate(() => yardTest.drive(240));
-    assert.equal((await page.evaluate(() => yardTest.snapshot())).mode,'won');
+    assert.equal((await page.evaluate(() => yardTest.snapshot())).mode,'won', JSON.stringify(await page.evaluate(() => yardTest.snapshot())));
     console.log(`Pacing ${stage || 'main yard'}: first ${first.toFixed(1)}s, second ${second.toFixed(1)}s, ratio ${(second/first).toFixed(2)} (invulnerable route bot).`);
     await page.close();
    }

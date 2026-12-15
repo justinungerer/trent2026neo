@@ -158,35 +158,92 @@ function beginContinuation(savedTime=0){
  reset();
  secondHalf=true;
  midpointTime=savedTime;
- shelves=[
-  {x:380,y:240,w:180,h:70},{x:800,y:770,w:180,h:70},
-  {x:1250,y:260,w:180,h:70},{x:1680,y:850,w:180,h:70},
-  {x:380,y:900,w:180,h:70},{x:1250,y:1030,w:180,h:70},
-  {x:1650,y:300,w:180,h:70},{x:930,y:1050,w:180,h:70},
-  {x:1650,y:50,w:180,h:50}
+ shelves=freight?[
+  {x:220,y:440,w:210,h:68,shelter:true},{x:580,y:240,w:180,h:68},
+  {x:350,y:170,w:170,h:64},{x:890,y:340,w:200,h:68},
+  {x:260,y:920,w:220,h:70},{x:720,y:860,w:190,h:70,shelter:true},
+  {x:1080,y:960,w:210,h:70},{x:1260,y:250,w:190,h:68},
+  {x:1580,y:420,w:200,h:70,shelter:true},{x:1640,y:880,w:210,h:70},
+  {x:1380,y:1120,w:220,h:68},{x:560,y:1160,w:190,h:66},
+  {x:1680,y:215,w:180,h:62},{x:940,y:580,w:175,h:66}
+ ]:stable?[
+  {x:260,y:460,w:200,h:68},{x:490,y:585,w:125,h:58,shelter:true},
+  {x:430,y:220,w:210,h:68},{x:820,y:410,w:190,h:70},
+  {x:830,y:850,w:200,h:70},{x:1160,y:590,w:125,h:58,shelter:true},
+  {x:1140,y:240,w:200,h:68},{x:1480,y:420,w:195,h:70},
+  {x:1470,y:870,w:200,h:70},{x:1760,y:600,w:120,h:58,shelter:true},
+  {x:300,y:940,w:220,h:70},{x:1740,y:220,w:195,h:68},
+  {x:1740,y:1020,w:195,h:68},{x:760,y:1120,w:210,h:66}
+ ]:[
+  {x:280,y:430,w:200,h:68},{x:360,y:190,w:190,h:68},
+  {x:720,y:320,w:190,h:68},{x:800,y:780,w:200,h:70},
+  {x:340,y:910,w:210,h:70},{x:740,y:1110,w:220,h:68},
+  {x:1160,y:240,w:200,h:68},{x:1160,y:580,w:185,h:68},
+  {x:1180,y:980,w:200,h:70},{x:1620,y:300,w:200,h:68},
+  {x:1620,y:840,w:200,h:70},{x:1520,y:1130,w:200,h:66},
+  {x:1650,y:55,w:180,h:52},{x:1850,y:540,w:140,h:66}
  ];
- if(stable)shelves.push({x:575,y:610,w:85,h:55,shelter:true},{x:1325,y:610,w:85,h:55,shelter:true});
- activeDepot={x:2055,y:720};
- run.player.x=105;run.player.y=720;
- run.mines=[];
- run.guards=[
-  [[300,360],[610,360],[610,180],[300,180]],
+ activeDepot=stable?{x:1980,y:180}:{x:2055,y:720};
+ run.player.x=stable?130:105;run.player.y=stable?1240:720;
+ run.mines=[
+  {x:540,y:510},{x:640,y:290},{x:890,y:630},{x:1080,y:360},
+  {x:1090,y:1120},{x:1380,y:760},{x:1490,y:290},{x:1840,y:440},
+  {x:1840,y:980},{x:590,y:1040}
+ ].map(m=>({...m,spent:false}));
+ run.guards=(freight?[
+  [[240,350],[560,350],[560,120],[240,120]],
+  [[660,470],[910,470],[910,160],[660,160]],
+  [[440,1040],[780,1040],[780,760],[440,760]],
+  [[960,1230],[1320,1230],[1320,1060],[960,1060]],
+  [[1120,440],[1460,440],[1460,140],[1120,140]],
+  [[1480,340],[1890,340],[1890,190],[1480,190]],
+  [[1420,990],[1890,990],[1890,770],[1420,770]],
+  [[1040,790],[1340,790],[1340,510],[1040,510]],
+  [[180,820],[480,820],[480,620],[180,620]],
+  [[1740,620],[1980,620],[1980,460],[1740,460]]
+ ]:stable?[
+  [[320,380],[650,380],[650,150],[320,150]],
+  [[360,840],[700,840],[700,560],[360,560]],
+  [[720,490],[1050,490],[1050,210],[720,210]],
+  [[760,1030],[1140,1030],[1140,770],[760,770]],
+  [[1120,430],[1420,430],[1420,160],[1120,160]],
+  [[1240,860],[1580,860],[1580,550],[1240,550]],
+  [[1460,390],[1700,390],[1700,190],[1460,190]],
+  [[1520,1060],[1860,1060],[1860,850],[1520,850]],
+  [[1380,680],[1560,680],[1560,520],[1380,520]],
+  [[480,1240],[980,1240]]
+ ]:[
+  [[260,350],[610,350],[610,130],[260,130]],
+  [[650,470],[980,470],[980,190],[650,190]],
+  [[460,1030],[760,1030],[760,740],[460,740]],
   [[760,920],[1110,920],[1110,650],[760,650]],
-  [[1500,440],[1880,440],[1880,220],[1500,220]]
- ].map(makeGuard);
+  [[1040,440],[1420,440],[1420,160],[1040,160]],
+  [[1460,440],[1880,440],[1880,190],[1460,190]],
+  [[1380,980],[1860,980],[1860,740],[1380,740]],
+  [[980,1240],[1460,1240],[1460,1060],[980,1060]],
+  [[190,1220],[620,1220]],
+  [[1680,710],[1980,710],[1980,490],[1680,490]]
+ ]).map(makeGuard);
  run.lights=[
-  {route:[[680,520],[680,920]],r:58,speed:80,x:680,y:520,index:1},
-  {route:[[1430,500],[1430,940]],r:58,speed:75,x:1430,y:500,index:1}
+  {route:[[660,500],[660,920]],r:58,speed:78,x:660,y:500,index:1},
+  {route:[[1320,490],[1320,930]],r:58,speed:74,x:1320,y:490,index:1},
+  {route:[[1680,480],[1680,940]],r:56,speed:82,x:1680,y:480,index:1},
+  {route:[[320,250],[640,250]],r:54,speed:68,x:320,y:250,index:1},
+  {route:[[960,260],[1240,260]],r:54,speed:70,x:960,y:260,index:1},
+  {route:[[520,1130],[940,1130]],r:54,speed:76,x:520,y:1130,index:1},
+  {route:[[1220,1150],[1640,1150]],r:54,speed:72,x:1220,y:1150,index:1},
+  {route:[[1720,300],[1720,560]],r:52,speed:68,x:1720,y:300,index:1}
  ];
- run.hearts=[{x:650,y:1120,taken:false},{x:1500,y:1120,taken:false}];
- run.bones=[{x:450,y:1150,taken:false}];
- const points=stable?[]:[{x:465,y:140},{x:1020,y:1150},{x:1730,y:140}];
+ run.hearts=[{x:650,y:1120,taken:false},{x:1140,y:480,taken:false},{x:1500,y:1120,taken:false}];
+ run.bones=[{x:430,y:1190,taken:false},{x:1380,y:1260,taken:false}];
+ const points=stable?[{x:380,y:180},{x:1620,y:1220}]:[{x:450,y:120},{x:1020,y:1185},{x:1730,y:140}];
  run.mail=points.map(point=>({...point,taken:false}));
  run.count=0;
- run.rudolph=stable?{x:70,y:720,angle:0,waypoint:null,pathDue:0,waiting:false}:null;
+ run.rudolph=stable?{x:85,y:1240,angle:0,waypoint:null,pathDue:0,waiting:false}:null;
  camera.x=run.player.x;camera.y=run.player.y;
- announce(stable?'Checkpoint · Guide Rudolph through the searchlights.'
-  :freight?'Checkpoint · Find the three new Intel pieces.':'Checkpoint · Find the new Intel and plan Mac’s target.');
+ announce(stable?'Checkpoint · Guide Rudolph through the searchlights and patrols.'
+  :freight?'Checkpoint · Infiltrate all three compounds for the new Intel.'
+  :'Checkpoint · Find the new Intel and plan Mac’s target.');
  sync();
 }
 function sync(){
@@ -569,6 +626,7 @@ function update(dt){
   if(!item.taken&&distance(p,item)<30){
    item.taken=true;run.count++;
    announce(stable&&!secondHalf?(item===run.mail[0]?'Rudolph is here. Find the gate key and supply parcels.':item===run.mail[1]?'Gate key found. Collect the remaining supplies.':'Supply parcel found · '+run.count+'/'+run.mail.length)
+    :stable&&secondHalf?(run.count===run.mail.length?'Service switches set. Escort Rudolph to the new exit.':'Service switch set · '+run.count+'/'+run.mail.length)
     :freight?(run.count===run.mail.length?'All Intel collected. Reach the freight office.':'Intel collected · '+run.count+'/'+run.mail.length)
     :run.count===run.mail.length?'All dispatches found. Head to the mail hatch.':'Dispatch found · '+run.count+'/'+run.mail.length);
    if(window.TrentSfx)window.TrentSfx.play('paper');
@@ -753,7 +811,7 @@ function render(){
   const lift=Math.sin(run.time*5+item.x)*4;
   glow(item.x,item.y,41,'#69fbd18a');
   if(!sprite('mail',item.x,item.y+lift,36,29)){ctx.fillStyle='#96feda';ctx.fillRect(item.x-15,item.y-10,30,20);}
-  if(secondHalf)label(freight?'NEW INTEL':item===run.mail[0]?'PATROL INTEL':item===run.mail[1]?'DETOUR INTEL':'SHORTCUT INTEL',item.x,item.y-24);
+  if(secondHalf)label(stable?'SERVICE SWITCH':freight?'NEW INTEL':item===run.mail[0]?'PATROL INTEL':item===run.mail[1]?'DETOUR INTEL':'SHORTCUT INTEL',item.x,item.y-24);
   else if(stable||freight)label(freight?'INTEL':item===run.mail[0]?'RUDOLPH’S STALL':item===run.mail[1]?'GATE KEY':'SUPPLY PARCEL',item.x,item.y-24);
  }
  if(run.mac){
