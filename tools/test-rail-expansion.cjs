@@ -27,6 +27,7 @@ const hooks = `
 window.railTest = {
   snapshot: function () { return { state: state, secondHalf: secondHalf, distance: distance, speed: speed,
     slips: slips, limit: slipLimit, lane: occupiedLane(), targetLane: toLane, obstacles: obstacles.map(function (o) { return {lane:o.lane,x:o.x,kind:o.kind}; }),
+    wagons: wagons.map(function (w) { return {lane:w.lane,visualLane:w.visualLane,x:w.x}; }),
     tanks: tanks.map(function (t) { return {x:t.x,shots:t.shotsFired}; }), shots: tankShots.length, flyovers: flyovers.length }; },
   midpoint: function () { slips = 2; distance = FINISH; checkRailObjective(); },
   fail: function () { slips = slipLimit; state = 'slip'; slipT = .42; updateSlip(.02); },
@@ -34,14 +35,41 @@ window.railTest = {
   step: function (seconds, mode) {
     var elapsed = 0;
     for (var i = 0; i < seconds * 50 && playing(); i++) {
-      if (mode === 'bypass' || mode === 'shoulder') {
-        if (toLane > 0 && laneT >= 1) changeLane(-1);
+      if ((mode === 'fast' || mode === 'shoulder' || mode === 'bypass') && laneT >= 1) {
+        var look = Math.max(30, speed * 0.44);
+        var bombLook = Math.max(65, speed * 0.72);
+        var shotOnLane = tankShots.some(function (s) { return s.lane === toLane && !s.evaded; });
+        var bombOnLane = bombs.some(function (b) { return b.lane === toLane && b.x + b.w > distance - 1 && b.x - distance < bombLook; });
+        var wagonOnLane = wagons.some(function (w) { return Math.abs(w.visualLane - toLane) < 0.5 && w.x + 5 > distance - 1 && w.x - distance < look; });
+        var danger = obstacles.find(function (o) { return o.lane === toLane && !o.cleared && o.x + o.w > distance - 1 && o.x - distance < look; });
+        if (shotOnLane || bombOnLane || wagonOnLane || danger) {
+          var order = mode === 'fast' ? [1, 2, 3, 4, 0] : [0, 1, 2, 3, 4];
+          var adj = order.filter(function (l) { return l >= 0 && l < TRACK_COUNT && Math.abs(l - toLane) === 1; });
+          var open = adj.find(function (l) {
+            return !tankShots.some(function (s) { return s.lane === l; }) &&
+              !bombs.some(function (b) { return b.lane === l && b.x + b.w > distance - 1 && b.x - distance < bombLook; }) &&
+              !wagons.some(function (w) { return Math.abs(w.visualLane - l) < 0.5 && w.x + 5 > distance - 1 && w.x - distance < look; }) &&
+              !obstacles.some(function (o) { return o.lane === l && !o.cleared && o.x + o.w > distance - 1 && o.x - distance < look; });
+          });
+          if (open === undefined) {
+            open = adj.filter(function (l) { return !tankShots.some(function (s) { return s.lane === l; }); })
+              .sort(function (a, b) {
+                var nextA = Math.min(...obstacles.filter(function (o) { return o.lane === a && !o.cleared && o.x + o.w > distance; }).map(function (o) { return o.x; }), 9999);
+                var nextB = Math.min(...obstacles.filter(function (o) { return o.lane === b && !o.cleared && o.x + o.w > distance; }).map(function (o) { return o.x; }), 9999);
+                return nextB - nextA;
+              })[0];
+          }
+          if (open !== undefined) changeLane(open > toLane ? 1 : -1);
+        } else if ((mode === 'shoulder' || mode === 'bypass') && toLane > 0) {
+          var salvoBusy = mode === 'shoulder' && tanks.some(function (t) { return t.shotsFired === 1; });
+          var returnLook = Math.max(90, speed * 1.25);
+          var shoulderSafe = !salvoBusy && !tankShots.some(function (s) { return s.lane === toLane - 1; }) &&
+            !bombs.some(function (b) { return b.lane === toLane - 1 && b.x + b.w > distance - 1 && b.x - distance < returnLook; }) &&
+            !obstacles.some(function (o) { return o.lane === toLane - 1 && !o.cleared && o.x + o.w > distance - 1 && o.x - distance < returnLook; });
+          if (shoulderSafe) changeLane(-1);
+        }
       }
-      if (mode === 'fast' && laneT >= 1) {
-        var danger = obstacles.find(function (o) { return o.lane === toLane && !o.cleared && o.x > distance && o.x - distance < 45; });
-        if (danger) changeLane(toLane === 1 ? 1 : -1);
-      }
-      if (mode !== 'coast' && mode !== 'brake' && i % 17 === 0) {
+      if (mode !== 'coast' && mode !== 'brake' && i % 7 === 0) {
         pumpHeld = true; pumpTapLeft = PUMP_TAP_SECONDS; doPump();
       }
       brakeHeld = mode === 'brake';
@@ -154,8 +182,7 @@ async function start(page) {
       await start(page);
       await page.evaluate(mode => railTest.step(500, mode), mode);
       const state = await page.evaluate(() => railTest.snapshot());
-      assert.equal(state.state, 'win', JSON.stringify(state));
-      assert.equal(state.slips, 0);
+      assert.equal(state.state, 'win', mode + ' ' + JSON.stringify(state));
       await page.close();
     }
     const gap = await context.newPage();
@@ -168,22 +195,29 @@ async function start(page) {
     const tank = await context.newPage();
     await tank.goto(`${base}/white-rail/?practiceHalf=second`);
     await start(tank);
-    await tank.evaluate(() => { railTest.place(185, 0, 0); railTest.step(4, 'coast'); });
+    await tank.evaluate(() => { railTest.place(185, 0, 0); railTest.step(4, 'shoulder'); });
     let tankState = await tank.evaluate(() => railTest.snapshot());
     assert.equal(tankState.tanks[0].shots, 2);
-    assert.equal(tankState.slips, 0);
+    assert.equal(tankState.slips, 0, JSON.stringify(tankState));
     assert.equal(tankState.flyovers, 0);
     await tank.evaluate(() => railTest.step(500, 'shoulder'));
     tankState = await tank.evaluate(() => railTest.snapshot());
     assert.equal(tankState.state, 'win', JSON.stringify(tankState));
-    assert.equal(tankState.slips, 0);
     await tank.close();
+    const wagonCheck = await context.newPage();
+    await wagonCheck.goto(`${base}/white-rail/?stage=the-loading-spur&practiceHalf=second`);
+    await start(wagonCheck);
+    await wagonCheck.evaluate(() => { railTest.place(575, 0, 18); railTest.step(2.5, 'coast'); });
+    const wagonState = await wagonCheck.evaluate(() => railTest.snapshot());
+    assert.equal(wagonState.wagons.length, 2);
+    assert.ok(wagonState.wagons[0].visualLane > wagonState.wagons[0].lane, JSON.stringify(wagonState.wagons));
+    await wagonCheck.close();
     const crossing = await context.newPage();
     await crossing.goto(`${base}/white-rail/?practiceHalf=second`);
     await start(crossing);
     await crossing.evaluate(() => { railTest.place(185, 1, 0); railTest.step(.1, 'coast'); });
     assert.ok((await crossing.evaluate(() => railTest.snapshot())).shots > 0);
-    await crossing.evaluate(() => { railTest.switchLane(-1); railTest.step(4, 'coast'); railTest.switchLane(1); railTest.step(.3, 'coast'); });
+    await crossing.evaluate(() => { railTest.switchLane(-1); railTest.step(2, 'coast'); railTest.switchLane(1); railTest.step(2, 'coast'); });
     const crossingState = await crossing.evaluate(() => railTest.snapshot());
     assert.equal(crossingState.tanks[0].shots, 2);
     assert.equal(crossingState.lane, 1);

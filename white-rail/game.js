@@ -260,16 +260,64 @@
     return list;
   }
 
+  var wagons = [];
+
   function makeContinuationObstacles() {
     var list = [];
-    var positions = siding ? [210, 370, 540, 690, 850, 1010, 1170, 1330, 1450]
-      : loadingSpur ? [150, 300, 450, 600, 750, 900, 1040]
-      : [410, 710, 1010, 1330];
-    positions.forEach(function (x, index) {
-      list.push({ kind: index > 1 && index % 3 === 1 ? 'crate' : 'gap',
-        lane: 1 + index % (TRACK_COUNT - 1), x: x, w: 4, cleared: false });
+    var i;
+    if (siding) {
+      list.push({ kind: 'gap', lane: 1, x: 210, w: 4, cleared: false });
+      list.push({ kind: 'crate', lane: 2, x: 255, w: 2.6, cleared: false });
+      list.push({ kind: 'gap', lane: 2, x: 370, w: 4, cleared: false });
+      list.push({ kind: 'arm', lane: 1, x: 415, w: 2.4, cleared: false });
+      for (i = 0; i < 12; i++) {
+        var sx = 490 + i * 70;
+        var blockLane = i % 2 ? 1 : 2;
+        list.push({ kind: i % 3 === 0 ? 'gap' : i % 3 === 1 ? 'crate' : 'arm',
+          lane: blockLane, x: sx, w: i % 3 === 0 ? 4 : 2.6, cleared: false });
+      }
+      list.push({ kind: 'arm', lane: 2, x: 1365, w: 2.4, cleared: false });
+      list.push({ kind: 'crate', lane: 1, x: 1455, w: 2.6, cleared: false });
+      return list;
+    }
+    if (loadingSpur) {
+      for (i = 0; i < 24; i++) {
+        var lx = 90 + i * 42;
+        if (Math.abs(lx - 680) < 48) continue;
+        var lLane = (i * 2 + Math.floor(i / 3)) % TRACK_COUNT;
+        if (lx > 600 && lx < 760 && lLane === 0) lLane = 1;
+        list.push({ kind: i % 4 === 0 ? 'gap' : i % 3 === 0 ? 'arm' : 'crate',
+          lane: lLane, x: lx, w: i % 4 === 0 ? 4 : 2.6, cleared: false });
+      }
+      list.push({ kind: 'arm', lane: 0, x: 1320, w: 2.5, cleared: false });
+      list.push({ kind: 'crate', lane: 2, x: 1410, w: 2.6, cleared: false });
+      return list;
+    }
+    var tankZones = [240, 550, 850, 1150];
+    for (i = 0; i < 24; i++) {
+      var mx = 75 + i * 58;
+      var inTankWindow = tankZones.some(function (tx) { return mx >= tx - 125 && mx <= tx + 115; });
+      if (inTankWindow) continue;
+      var laneA = 1 + (i % (TRACK_COUNT - 1));
+      var laneB = 1 + ((i + 2) % (TRACK_COUNT - 1));
+      list.push({ kind: i % 3 === 0 ? 'gap' : i % 3 === 1 ? 'crate' : 'arm',
+        lane: laneA, x: mx, w: i % 3 === 0 ? 4 : 2.6, cleared: false });
+      if (laneB !== laneA) {
+        list.push({ kind: i % 2 ? 'crate' : 'arm', lane: laneB, x: mx + 12, w: 2.5, cleared: false });
+      }
+    }
+    tankZones.forEach(function (tx, idx) {
+      list.push({ kind: idx % 2 ? 'arm' : 'crate', lane: 0, x: tx + 95, w: 2.6, cleared: false });
     });
     return list;
+  }
+
+  function makeContinuationWagons() {
+    if (!loadingSpur) return [];
+    return [
+      { x: 640, startX: 640, lane: 2, visualLane: 2, sidingOffset: 1.15, cleared: false },
+      { x: 1150, startX: 1150, lane: 1, visualLane: 1, sidingOffset: 1.15, cleared: false }
+    ];
   }
 
   function makeContinuationTanks() {
@@ -374,6 +422,7 @@
     safeLane = -1;
     safeUntil = 0;
     obstacles = makeObstacles();
+    wagons = [];
     bombs = [];
     puffs = [];
     tanks = makeTanks();
@@ -456,7 +505,8 @@
     secondHalf = true;
     obstacles = makeContinuationObstacles();
     tanks = makeContinuationTanks();
-    nextFlyover = BOMBER_COUNT;
+    wagons = makeContinuationWagons();
+    nextFlyover = 0;
     pumpHeld = false;
     spaceHeld = false;
     speed = START_SPEED;
@@ -684,6 +734,23 @@
       w: w, fromX: jet.x, fromY: jet.y, fall: 0, damagesTrack: x >= 0 });
   }
 
+  function updateWagons(dt) {
+    wagons.forEach(function (wagon) {
+      if (wagon.cleared) return;
+      var lead = wagon.x - distance;
+      if (lead < 140 && lead > -12) {
+        wagon.x += 12 * dt;
+        var shift = clamp((105 - lead) / 70, 0, 1);
+        wagon.visualLane = wagon.lane + wagon.sidingOffset * shift;
+      }
+      if (!wagon.cleared && Math.abs(wagon.visualLane - occupiedLane()) < 0.45 &&
+          distance + NOSE > wagon.x - 3 && distance - TAIL < wagon.x + 5) {
+        wagon.cleared = true;
+        beginSlip({ kind: 'crate', lane: occupiedLane(), x: wagon.x, w: 5 });
+      }
+    });
+  }
+
   function updateBombs(dt) {
     for (var i = bombs.length - 1; i >= 0; i--) {
       var bomb = bombs[i];
@@ -706,8 +773,13 @@
   }
 
   function updateFlyovers(dt) {
+    var tankBusy = secondHalf && middleLevel && (tankShots.length > 0 || tanks.some(function (tank) {
+      return tank.shotsFired < TANK_SHOTS && tank.x - distance > -60 && tank.x - distance < 320;
+    }));
     while (nextFlyover < BOMBER_COUNT && distance >= 12 + nextFlyover * (FINISH - 114) / (BOMBER_COUNT - 1)) {
-      flyovers.push({ x: VIEW_W + 55, y: 36 + (nextFlyover % 3) * 24, speed: 156 + (nextFlyover % 5) * 18 });
+      if (!tankBusy) {
+        flyovers.push({ x: VIEW_W + 55, y: 36 + (nextFlyover % 3) * 24, speed: 156 + (nextFlyover % 5) * 18 });
+      }
       nextFlyover += 1;
     }
     flyovers.forEach(function (jet) {
@@ -746,7 +818,7 @@
         var point = tankPoint(tank);
         if (tank.x < distance || point.y - 80 * point.scale < VIEW_H * .2) return;
       }
-      var lane = secondHalf && middleLevel && occupiedLane() === 0 ? 1 : occupiedLane();
+      var lane = occupiedLane();
       var preferred = distance + Math.max(12, speed * SHELL_TIME);
       var impactX = middleLevel ? placeTankImpact(preferred, lane) : placeGapX(preferred, .2);
       if (impactX < 0) {
@@ -873,6 +945,7 @@
     integrate(dt);
     updateBombs(dt);
     updateTanks(dt);
+    if (secondHalf) updateWagons(dt);
     if (state !== 'play') return;
     checkHits();
     if (state !== 'play') return;
@@ -1115,6 +1188,26 @@
     drawLantern(gate.x, gate.y - 90 * gate.scale);
   }
 
+  function drawWagons() {
+    if (!secondHalf || !wagons.length) return;
+    wagons.forEach(function (wagon) {
+      if (!inView(wagon.x)) return;
+      var p = project(wagon.x, wagon.visualLane);
+      var w = 132 * p.scale, h = 76 * p.scale;
+      ctx.save();
+      ctx.fillStyle = '#5e2c26';
+      ctx.strokeStyle = '#e7c38a';
+      ctx.lineWidth = Math.max(1.5, 2.5 * p.scale);
+      ctx.fillRect(p.x - w / 2, p.y - h, w, h);
+      ctx.strokeRect(p.x - w / 2, p.y - h, w, h);
+      ctx.fillStyle = '#ffe5a3';
+      ctx.font = 'bold ' + Math.max(9, Math.round(13 * p.scale)) + 'px system-ui';
+      ctx.textAlign = 'center';
+      ctx.fillText('WAGON', p.x, p.y - h / 2 + 4);
+      ctx.restore();
+    });
+  }
+
   function drawContinuationBoards() {
     if (!secondHalf) return;
     var boards = siding
@@ -1253,6 +1346,7 @@
     drawTracks();
     drawTrackside();
     drawContinuationBoards();
+    drawWagons();
     var visible = obstacles.filter(function (ob) { return inView(ob.x); })
       .sort(function (a, b) { return b.x - a.x; });
     visible.forEach(function (ob) { if (ob.x >= distance) drawTrackObstacle(ob); });
