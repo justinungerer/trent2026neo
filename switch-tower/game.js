@@ -23,12 +23,18 @@
   var portraitEl = document.getElementById('portrait');
   var statusEl = document.getElementById('status');
   var arrivalEl = document.getElementById('arrival-timer');
+  var nextEl = document.getElementById('next-pattern');
+  var continuationEl = document.getElementById('continuation-goal');
+  var threatsEl = document.getElementById('sabotage-warning');
+  var rescueEl = document.getElementById('rescue-alert');
 
   if (!canvas || !ctx) return;
 
   var VIEW_W = 1280;
   var VIEW_H = 720;
-  var stage = new URLSearchParams(location.search).get('stage');
+  var params = new URLSearchParams(location.search);
+  var stage = params.get('stage');
+  var practiceHalf = params.get('practiceHalf');
   var inspection = stage === 'clear-the-points';
   var rescue = stage === 'send-the-rescue-train';
 
@@ -65,6 +71,17 @@
   }
   var LEVER_X = inspection ? [300, 640, 980] : [210, 435, 640, 845, 1050];
   if (inspection) PATTERNS = PATTERNS.map(function (pattern) { return pattern.slice(0, 3); });
+  var firstPatterns = PATTERNS;
+  var continuationPatterns = inspection
+    ? [[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 1]]
+    : rescue ? [[1, 1, 0, 0, 1], [0, 1, 0, 0, 1], [0, 1, 1, 0, 1], [0, 1, 1, 1, 1],
+      [0, 0, 1, 1, 1], [1, 0, 1, 1, 1], [1, 0, 1, 1, 0]]
+      : [[0, 0, 0, 0, 0], [1, 0, 0, 0, 0], [1, 1, 0, 0, 0], [1, 1, 1, 0, 0],
+        [1, 1, 1, 1, 0], [1, 0, 1, 1, 0], [1, 0, 1, 1, 1]];
+  if (practiceHalf === 'second') document.getElementById('tower-goal').textContent = inspection
+    ? 'Follow the highlighted rail when you flip each switch.'
+    : rescue ? 'Protect seven trains; the last is the rescue train. Watch the guards’ target warnings.'
+      : 'Match the current route and use the small preview to prepare for the next train.';
   leverBtns.forEach(function (button, index) { button.hidden = index >= LEVER_X.length; });
   document.getElementById('levers').style.gridTemplateColumns = 'repeat(' + LEVER_X.length + ', 1fr)';
   var GROUND_Y = 628;
@@ -121,6 +138,9 @@
   trentImg.src = 'art/trent.webp';
 
   var state = 'title';
+  var secondHalf = false;
+  var highlightedLever = -1;
+  var highlightTime = 0;
   var pausedState = 'approach';
   var levers = rescue ? PATTERNS[0].slice() : LEVER_X.map(function () { return 1; });
   var activeLever = 0;
@@ -152,9 +172,11 @@
 
   function newSoldiers() {
     if (inspection) return [];
-    return (rescue ? [1180, 100] : [1180]).map(function (x, index) {
-      return { x: x, target: x, face: index ? 1 : -1, flipT: 1, timer: 0, lever: -1, depth: index * -16 };
-    });
+    return (rescue ? (secondHalf ? [1180] : [1180, 100]) : [1180]).map(makeSoldier);
+  }
+
+  function makeSoldier(x, index) {
+    return { x: x, target: x, face: index ? 1 : -1, flipT: 1, timer: 0, lever: -1, depth: index * -16 };
   }
 
   var motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -245,9 +267,29 @@
 
   function renderHud() {
     var line = departures + ' / ' + TRAIN_COUNT + ' · ' + misses;
+    var text;
     if (missesEl.textContent !== line) missesEl.textContent = line;
     arrivalEl.textContent = state === 'depart' ? 'Passing' : state === 'win' ? 'Clear'
       : Math.max(0, (SWITCH_X - TRAIN_W - trainX) / APPROACH_SPEED).toFixed(1) + 's';
+    continuationEl.hidden = !secondHalf || !playingMotion();
+    if (!continuationEl.hidden) {
+      text = inspection ? 'CHECKPOINT · WATCH THE RAIL'
+        : rescue ? 'CHECKPOINT · PROTECT THE TRAINS' : 'CHECKPOINT · NEXT ROUTE BELOW';
+      if (continuationEl.textContent !== text) continuationEl.textContent = text;
+    }
+    nextEl.hidden = !secondHalf || inspection || rescue || patternIndex + 1 >= PATTERNS.length || !playingMotion();
+    if (!nextEl.hidden) {
+      text = 'NEXT · ' + PATTERNS[patternIndex + 1].map(function (value) { return value ? '→' : '←'; }).join(' ');
+      if (nextEl.textContent !== text) nextEl.textContent = text;
+    }
+    threatsEl.hidden = !secondHalf || !rescue || state !== 'approach';
+    if (!threatsEl.hidden) {
+      text = soldiers.map(function (soldier, index) {
+        return 'GUARD ' + (index + 1) + ': ' + (soldier.lever < 0 ? 'WATCHING' : 'LEVER ' + (soldier.lever + 1));
+      }).join(' · ');
+      if (threatsEl.textContent !== text) threatsEl.textContent = text;
+    }
+    rescueEl.hidden = !secondHalf || !rescue || patternIndex !== TRAIN_COUNT - 1 || !playingMotion();
   }
 
   function refreshLevers() {
@@ -268,7 +310,8 @@
 
   function resetPuzzle() {
     patternIndex = 0;
-    levers = rescue ? currentPattern().slice() : LEVER_X.map(function () { return Math.random() < 0.5 ? 0 : 1; });
+    levers = rescue || (secondHalf && inspection) ? currentPattern().slice() : LEVER_X.map(function () { return Math.random() < 0.5 ? 0 : 1; });
+    if (secondHalf && inspection) levers[0] = 1 - levers[0];
     if (!rescue && matches()) {
       var index = Math.floor(Math.random() * levers.length);
       levers[index] = 1 - levers[index];
@@ -284,12 +327,14 @@
     trentX = LEVER_X[0] - 74;
     pullT = 1;
     shake = 0;
+    highlightedLever = -1;
+    highlightTime = 0;
     soldiers = newSoldiers();
     refreshLevers();
   }
 
   function armNextTrain() {
-    levers = rescue ? currentPattern().slice() : LEVER_X.map(function () { return 1; });
+    if (!secondHalf) levers = rescue ? currentPattern().slice() : LEVER_X.map(function () { return 1; });
     trainX = TRAIN_START;
     switchGrace = 0;
     blastT = 0;
@@ -307,6 +352,8 @@
   }
 
   function beginRun() {
+    secondHalf = practiceHalf === 'second';
+    PATTERNS = secondHalf ? continuationPatterns : firstPatterns;
     resetPuzzle();
     victorySent = false;
     pauseAccum = 0;
@@ -352,6 +399,10 @@
   function win() {
     var seconds;
     if (state === 'win' || state === 'lose') return;
+    if (!secondHalf && practiceHalf !== 'first') {
+      beginContinuation();
+      return;
+    }
     seconds = elapsedSeconds();
     state = 'win';
     var result = inspection ? 'Four routes cleared in ' : rescue ? 'Seven rescue trains sent in ' : 'Seven trains away in ';
@@ -379,9 +430,32 @@
     if (state === 'win' || state === 'lose') return;
     state = 'lose';
     loseSheet.hidden = false;
-    var message = misses + ' trains lost. The puzzle starts over.';
+    var message = misses + ' trains lost. ' + (secondHalf ? 'Retry from the checkpoint.' : 'The puzzle starts over.');
     document.getElementById('lose-copy').textContent = message;
+    document.getElementById('retry-lose').textContent = secondHalf ? 'Retry checkpoint' : 'Set the route again';
     say(message);
+  }
+
+  function beginContinuation() {
+    secondHalf = true;
+    PATTERNS = continuationPatterns;
+    resetPuzzle();
+    state = 'approach';
+    renderHud();
+    say('Checkpoint reached. Misses restored.');
+  }
+
+  function retryPuzzle() {
+    if (!secondHalf) {
+      beginRun();
+      return;
+    }
+    beginContinuation();
+    loseSheet.hidden = true;
+    pauseSheet.hidden = true;
+    pauseAccum = 0;
+    runStart = performance.now();
+    lastFrame = runStart;
   }
 
   function boomAt(x, y) {
@@ -409,6 +483,7 @@
     if (!canThrow()) return;
     if (index < 0 || index >= levers.length) return;
     levers[index] = levers[index] === 1 ? 0 : 1;
+    if (secondHalf && inspection) { highlightedLever = index; highlightTime = 1.5; }
     activeLever = index;
     pullT = 0;
     trentX = reduceMotion() ? (LEVER_X[index] - 74) : trentX;
@@ -456,7 +531,7 @@
     if (state === 'approach' && trainX + TRAIN_W < SWITCH_X) {
       if (soldier.timer <= 0) soldier.timer = nextFlipInterval();
       soldier.timer -= dt;
-      if (rescue && soldier.timer <= SABOTEUR_MOVE_TIME && soldier.lever < 0) {
+      if (rescue && (secondHalf || soldier.timer <= SABOTEUR_MOVE_TIME) && soldier.lever < 0) {
         var candidates = LEVER_X.map(function (_, index) { return index; }).filter(function (index) {
           return LEVER_X[index] + 52 !== soldier.target && !soldiers.some(function (other) {
             return other !== soldier && other.lever === index;
@@ -526,6 +601,7 @@
       trainX += DEPART_SPEED * dt;
       if (trainX > VIEW_W + 30) {
         departures += 1;
+        if (secondHalf && rescue && departures === 3) soldiers.push(makeSoldier(100, 1));
         renderHud();
         if (departures >= TRAIN_COUNT) win();
         else {
@@ -859,6 +935,18 @@
   function drawWorld() {
     var i;
     drawScene();
+    if (secondHalf && inspection && highlightTime > 0) {
+      var railX = LEVER_X[highlightedLever];
+      ctx.save();
+      ctx.strokeStyle = '#ffdf65';
+      ctx.lineWidth = 12;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(railX - 70, railY(railX - 70));
+      ctx.lineTo(railX + 70, railY(railX + 70));
+      ctx.stroke();
+      ctx.restore();
+    }
     drawBoard();
     if (imageReady(signalImg)) {
       ctx.drawImage(signalImg, 862, sceneY(412) - 111, 64, 111);
@@ -942,6 +1030,7 @@
     if (playingMotion()) updateObjective(dt);
     if (state !== 'pause') soldiers.forEach(function (soldier) { updateSoldier(soldier, dt); });
     if (state !== 'pause' && shake > 0) shake = Math.max(0, shake - dt * 26);
+    if (state !== 'pause' && highlightTime > 0) highlightTime = Math.max(0, highlightTime - dt);
     renderHud();
     render();
     requestAnimationFrame(loop);
@@ -1017,9 +1106,12 @@
 
   document.getElementById('start').addEventListener('click', beginRun);
   document.getElementById('resume').addEventListener('click', closePause);
-  document.getElementById('restart').addEventListener('click', beginRun);
+  document.getElementById('restart').addEventListener('click', function () {
+    if (secondHalf && params.has('sequence') && params.has('runId')) retryPuzzle();
+    else beginRun();
+  });
   document.getElementById('retry').addEventListener('click', beginRun);
-  document.getElementById('retry-lose').addEventListener('click', beginRun);
+  document.getElementById('retry-lose').addEventListener('click', retryPuzzle);
   pauseBtn.addEventListener('click', function () {
     if (playingMotion()) openPause();
     else if (state === 'pause') closePause();

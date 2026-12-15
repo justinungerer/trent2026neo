@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#102c40">
   <title>The Switch Tower</title>
-  <link rel="stylesheet" href="style.css?v=landscape-switch-layout">
+  <link rel="stylesheet" href="style.css?v=second-half">
 </head>
 <body>
   <main class="stage">
@@ -18,6 +18,13 @@
       </div>
       <div class="hud-block arrival-block"><span class="label">Train arrives</span><strong id="arrival-timer">6.4s</strong></div>
       <button type="button" id="pause">Pause</button>
+    </div>
+
+    <div class="continuation-hud" aria-live="polite">
+      <strong id="continuation-goal" hidden></strong>
+      <strong id="next-pattern" hidden></strong>
+      <strong id="sabotage-warning" hidden></strong>
+      <strong id="rescue-alert" hidden>FINAL RESCUE TRAIN</strong>
     </div>
 
     <div class="levers" id="levers">
@@ -76,7 +83,7 @@
     <p id="status" class="sr" role="status"></p>
   </main>
   <script src="../orientation.js?v=brief-bullets"></script>
-<script src="../mission-bonus.js?v=film2"></script><script src="game.js?v=trains-grace"></script>
+<script src="../mission-bonus.js?v=film2"></script><script src="game.js?v=second-half"></script>
 <script src="../level-retry.js"></script>
 <script src="../playlist.js?v=chapter-level-music"></script><script src="../sfx.js?v=main-foley"></script><script src="../game-audio.js?v=foley"></script></body>
 </html>

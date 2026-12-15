@@ -176,6 +176,7 @@ window.TrentLevels = {
     {
       "id": "clear-the-points",
       "title": "Clear the Points",
+      "secondHalf": true,
       "lines": [
         "A maintenance worker left a route card beside the inspection lamps.",
         "The lamp housings were iced over, but the board still worked.",
@@ -186,6 +187,7 @@ window.TrentLevels = {
       "id": "tower-routes",
       "title": "The Switch Tower",
       "original": true,
+      "secondHalf": true,
       "lines": [
         "With the points clear, Trent climbed into the switch tower.",
         "The destination board glowed above a row of levers.",
@@ -195,6 +197,7 @@ window.TrentLevels = {
     {
       "id": "send-the-rescue-train",
       "title": "Send the Rescue Train",
+      "secondHalf": true,
       "lines": [
         "A marked locomotive waited in the shelter of the service spur.",
         "Its crew had left room aboard for Santa and the rescuers.",

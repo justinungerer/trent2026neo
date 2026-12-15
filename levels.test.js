@@ -97,6 +97,7 @@ test('half selection is practice-only and rejects unfinished second halves', () 
   const rail = chapters.find(chapter => chapter.id === 'rail');
   const yard = chapters.find(chapter => chapter.id === 'yard');
   const tower = chapters.find(chapter => chapter.id === 'tower');
+  const shelf = chapters.find(chapter => chapter.id === 'shelf');
   context.launchGame(prologue, 0, () => {}, 1, 'second');
   assert.equal(run.practiceHalf, 'second');
   assert.equal(run.levelIndex, 1);
@@ -110,7 +111,9 @@ test('half selection is practice-only and rejects unfinished second halves', () 
   assert.equal(run.practiceHalf, 'second');
   context.launchGame(yard, 0, () => {}, 1, 'second');
   assert.equal(run.practiceHalf, 'second');
-  assert.throws(() => context.launchGame(tower, 0, () => {}, 1, 'second'), /not available/);
+  context.launchGame(tower, 0, () => {}, 1, 'second');
+  assert.equal(run.practiceHalf, 'second');
+  assert.throws(() => context.launchGame(shelf, 0, () => {}, 1, 'second'), /not available/);
   context.testMode = false;
   context.launchGame(prologue, 0, () => {}, 1, 'second');
   assert.equal(run.practiceHalf, null);

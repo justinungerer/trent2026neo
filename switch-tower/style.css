@@ -76,6 +76,25 @@ button:focus-visible {
 
 .hud button { pointer-events: auto; }
 
+.continuation-hud {
+  position: absolute;
+  z-index: 4;
+  top: calc(max(8px, env(safe-area-inset-top)) + 56px);
+  left: max(10px, env(safe-area-inset-left));
+  display: grid;
+  gap: 4px;
+  pointer-events: none;
+}
+
+.continuation-hud strong {
+  width: fit-content;
+  padding: 4px 7px;
+  border-radius: 6px;
+  background: rgba(12, 28, 42, 0.88);
+  color: #fff1bd;
+  font-size: 13px;
+}
+
 .arrival-block {
   position: absolute;
   top: calc(max(8px, env(safe-area-inset-top)) + 56px);

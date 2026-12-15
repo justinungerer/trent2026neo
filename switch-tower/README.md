@@ -29,19 +29,19 @@ If the device asks for reduced motion, a wrong route does not shake the picture.
 
 ## Rules
 
-Five trains roll in from the left, one after another, at one and a half times the original pace. The wooden board over the yard shows the route for the train that is coming: five pictures, one for each lever. Match every lever to its picture before the train reaches the switch.
+Four inspection trains or seven tower/rescue trains roll in from the left, one after another, at one and a half times the original pace. The wooden board shows the current route: one picture per lever. Match every lever before the train reaches the switch.
 
 A wrong pattern explodes that train and costs one miss. The puzzle restarts after three misses in Levels 1 and 2 or four misses in Level 3, plus any quiz bonuses. That run does not count as a win.
 
-After two trains get away, a soldier appears beside the levers and throws a random one about every two seconds. Put the levers back before the train arrives. A miss still explodes that train.
+In the tower level, after two trains get away, a soldier throws a random lever about every two seconds. In the rescue level, guards start interfering immediately. Put the levers back before the train arrives.
 
-Five trains away is the win.
+After the original train sequence, a checkpoint restores your misses and starts a second sequence. Losing there retries that sequence with the quiz-adjusted miss allowance; restarting the minigame starts over. The inspection continuation highlights the rail when a lever changes. The tower continuation previews the next route while the board shows the current route. In the rescue continuation, the last train is marked and guard warnings name their target levers.
 
 ## Victory event
 
 On a win the page shows a short card and dispatches a `CustomEvent` named `switch-tower:complete` on `window` once. The detail is `{ seconds }`: whole seconds on the puzzle, not counting time spent paused.
 
-A wrong route, reaching the miss limit, pausing, and starting the puzzle over do not dispatch the event. Run the yard again, or set the route again, starts a fresh run and allows the event again the next time five trains leave.
+A wrong route, reaching the miss limit, pausing, the midpoint, and starting the puzzle over do not dispatch the event. It is sent once after the second sequence, or after the selected half in Test mode.
 
 ## Art
 
