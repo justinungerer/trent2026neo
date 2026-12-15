@@ -326,7 +326,7 @@
         ctx.strokeStyle = '#fff2b0';
         ctx.lineWidth = 5;
         ctx.beginPath();
-        ctx.arc(point.x, point.y - 20, 16, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, run.handoff / 1.2));
+        ctx.arc(point.x, point.y - 20, 16, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, run.handoff / 0.55));
         ctx.stroke();
         ctx.restore();
       }
@@ -358,22 +358,32 @@
   }
 
   function drawRunwayWarnings(view) {
-    const active = run.course.attacks.find(attack => attack.kind === 'bomb' && attack.startedAt && !attack.resolved);
+    const active = run.course.attacks.find(attack => attack.runwayCrater && attack.startedAt && !attack.resolved);
     const lane = active || (run.closedLane && run.elapsed < run.closedLane.until ? run.closedLane : null);
     if (!lane) return;
     const middle = center(run.index, lane.z, true);
     const inner = middle;
     const outer = middle + lane.side * RUNWAY_HALF;
+    const safeOuter = middle - lane.side * RUNWAY_HALF;
     const near = lane.z - run.z - 36;
     const far = lane.z - run.z + 36;
     const points = [project(inner, near, view), project(outer, near, view),
       project(outer, far, view), project(inner, far, view)];
+    const safePoints = [project(inner, near, view), project(safeOuter, near, view),
+      project(safeOuter, far, view), project(inner, far, view)];
     ctx.save();
-    ctx.fillStyle = 'rgba(230, 81, 60, .4)';
+    ctx.fillStyle = 'rgba(230, 81, 60, .42)';
     ctx.strokeStyle = '#ffcc84';
     ctx.lineWidth = 2;
     ctx.beginPath();
     points.forEach((point, index) => index ? ctx.lineTo(point.x, point.y) : ctx.moveTo(point.x, point.y));
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(102, 214, 152, .22)';
+    ctx.strokeStyle = '#9effc8';
+    ctx.beginPath();
+    safePoints.forEach((point, index) => index ? ctx.lineTo(point.x, point.y) : ctx.moveTo(point.x, point.y));
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
@@ -681,8 +691,7 @@
     el('progress').max = 100;
     const marker = run.course.markers.find(item => !run.collected.has(item.id));
     let hint = '';
-    const fork = marker && (run.level.forks.find(item => marker.z > item.start && marker.z < item.end) ||
-      (run.secondHalf && run.index === 0 && run.level.forks.find(item => marker.z > item.end && marker.z - item.end <= 180)));
+    const fork = marker && run.level.forks.find(item => marker.z > item.start && marker.z < item.end);
     const sign = fork && run.course.objects.find(item => item.type === 'sign' && item.objective && item.z >= fork.start && item.z < fork.end);
     if (sign && run.z >= sign.z - 420 && run.z <= sign.z + 40) {
       hint = sign.direction < 0 ? '← Take the left fork at the sign' : 'Take the right fork at the sign →';

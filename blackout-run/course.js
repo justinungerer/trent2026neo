@@ -92,12 +92,12 @@
   }));
   const continuations = levels.map((level, index) => ({
     ...level,
-    markers: (index === 0 ? [1665, 3835, 5815] : index === 1 ? [1200, 3350, 5250] : []).map(distance),
+    markers: (index === 0 ? [1120, 2980, 4980] : index === 1 ? [1200, 3350, 5250] : []).map(distance),
     forks: (index === 0
-      ? [[630, 1630, 1], [2730, 3800, -1], [4680, 5780, 1]]
+      ? [[550, 1420, -1], [550, 1420, 1], [1500, 2250, -1], [2380, 3300, -1], [2380, 3300, 1], [3450, 4200, 1], [4350, 5300, -1], [4350, 5300, 1], [5420, 6080, 1]]
       : index === 1
-        ? [[400, 1800, -1], [2500, 4000, 1], [4500, 5900, -1]]
-        : [[500, 1400, -1], [2000, 3000, 1], [3500, 4600, -1], [5200, 6200, 1]]
+        ? [[250, 740, -1], [860, 1680, 1], [1820, 2320, -1], [2480, 3150, 1], [3580, 4280, -1], [4380, 5020, 1], [5480, 6080, -1]]
+        : [[480, 1380, -1], [1550, 2220, 1], [2360, 3260, 1], [3440, 4280, -1], [4420, 5120, 1], [5260, 6120, -1]]
     ).map(([start, end, side]) => ({ start: distance(start), end: distance(end), side }))
   }));
 
@@ -171,6 +171,11 @@
     const random = courseRandom(index + (secondHalf ? 3 : 0));
     const markers = level.markers.map((z, id) => {
       const path = trails(index, z);
+      if (secondHalf && index === 0) {
+        const objectiveSide = id % 2 ? -1 : 1;
+        const lane = path.find((item, laneIndex) => laneIndex > 0 && Math.sign(item.x - path[0].x) === objectiveSide) || path[1] || path[0];
+        return { type: level.marker, z, id, x: lane.x, scale: level.marker ? 2 : 1 };
+      }
       return { type: level.marker, z, id, x: (path[1] || path[0]).x, scale: level.marker ? 2 : 1 };
     });
     const { start, end, guns, bombers } = level.attacks;
@@ -206,13 +211,16 @@
       }
     }
     if (secondHalf && index === 2) {
-      attacks.length = 0;
-      for (let i = 0; i < 8; i++) {
-        attacks.push({
-          kind: 'bomb', z: length * (i + 1) / 9, side: i % 2 ? 1 : -1,
-          runway: true, offRoad: false
-        });
+      const runwayCraters = Array.from({ length: 8 }, (_, i) => ({
+        kind: 'bomb', z: length * (i + 1) / 9, side: i % 2 ? 1 : -1,
+        runway: true, runwayCrater: true, offRoad: false
+      }));
+      for (let i = attacks.length - 1; i >= 0; i--) {
+        if (runwayCraters.some(crater => attacks[i].z >= crater.z - WARNING_DISTANCE - 140 &&
+          attacks[i].z <= crater.z + 180)) attacks.splice(i, 1);
       }
+      attacks.push(...runwayCraters);
+      attacks.sort((a, b) => a.z - b.z);
     }
     // Leave the whole trail clear while a skier passes a rifle burst.
     const rifles = attacks.filter(attack => attack.kind === 'gun');
@@ -231,7 +239,8 @@
         const edge = treeLine(index, z);
         const x = side < 0 ? edge.left : edge.right;
         if (runway) {
-          const darkAt = side > 0 ? BLACKOUT_POINTS[Math.min(2, Math.floor(z / distance(1560)))] : undefined;
+          const backupLit = secondHalf && Math.round(start / 42) % 3 === 0;
+          const darkAt = side > 0 && !backupLit ? BLACKOUT_POINTS[Math.min(2, Math.floor(z / distance(1560)))] : undefined;
           edgeMarkers.push({ type: 'lantern', z, x: x + side * 0.7, scale: 1.15, darkAt });
         } else {
           trees.push({ type: 'pine', z, x, scale: 0.8 + (z % 37) / 63 });
@@ -548,9 +557,7 @@
     for (const fork of level.forks) {
       const span = fork.start + ':' + fork.end;
       const twins = level.forks.filter(other => other.start === fork.start && other.end === fork.end);
-      const marker = markers.find(item => secondHalf && index === 0
-        ? item.z > fork.end && item.z - fork.end <= distance(80)
-        : item.z > fork.start && item.z < fork.end);
+      const marker = markers.find(item => item.z > fork.start && item.z < fork.end);
       if (twins.length > 1) {
         const wanted = marker ? Math.sign(marker.x - center(index, marker.z)) : twins[0].side;
         if (fork.side !== wanted || signedSpans.has(span)) continue;
@@ -559,10 +566,9 @@
         const rivals = level.forks.filter(other => other !== fork && marker.z > other.start && marker.z < other.end);
         if (rivals.length && Math.sign(marker.x - center(index, marker.z)) !== fork.side) continue;
       }
-      const objective = Boolean(marker) && (secondHalf && index === 0 ||
-        Math.sign(marker.x - center(index, marker.z)) === fork.side);
+      const objective = Boolean(marker) && Math.sign(marker.x - center(index, marker.z)) === fork.side;
       if (!objective) continue;
-      const branchLabel = secondHalf && index === 0 ? 'Quick dispatch · wide trail ahead' : index === 0 ? 'Dispatch pouch' : 'Relay message';
+      const branchLabel = secondHalf && index === 0 ? 'Quick line · Dispatch' : index === 0 ? 'Dispatch pouch' : 'Relay message';
       const entrance = forkEntrances.get(fork);
       const z = entrance ? entrance.z - 14 : fork.start;
       const x = entrance ? entrance.x : center(index, z) + fork.side * 8.5;
@@ -609,14 +615,18 @@
     if (secondHalf && index === 1) {
       for (const list of [attacks, obstacles, trees]) {
         for (let i = list.length - 1; i >= 0; i--) {
-          const margin = list === attacks ? WARNING_DISTANCE + 180 : 145;
+          const margin = list === attacks ? 145 : 110;
           if (markers.some(marker => Math.abs(marker.z - list[i].z) < margin)) list.splice(i, 1);
         }
       }
+      const bendLead = markers[1].z - 220;
+      const edge = treeLine(index, bendLead);
+      attacks.push({ kind: 'gun', z: bendLead, side: -1, shooterX: edge.left - 4.8 });
+      attacks.sort((a, b) => a.z - b.z);
     }
     if (secondHalf && index === 2) {
       for (let i = obstacles.length - 1; i >= 0; i--) {
-        if (attacks.some(attack => obstacles[i].z >= attack.z - WARNING_DISTANCE - 100 &&
+        if (attacks.some(attack => attack.runwayCrater && obstacles[i].z >= attack.z - WARNING_DISTANCE - 100 &&
           obstacles[i].z <= attack.z + 100)) obstacles.splice(i, 1);
       }
     }
@@ -776,7 +786,7 @@
     if (run.secondHalf && run.index === 1) {
       const inPocket = run.course.markers.some(marker => !run.collected.has(marker.id) &&
         Math.abs(marker.z - run.z) <= POST_APPROACH && Math.abs(marker.x - run.x) <= POST_RADIUS);
-      if (inPocket && !input.steer && !falling && run.speed < 1) run.handoff += dt;
+      if (inPocket && !input.steer && !falling && run.speed < 4) run.handoff += dt;
       else run.handoff = 0;
     }
     for (const marker of run.course.markers) {
@@ -785,7 +795,7 @@
       const alongside = post && Math.abs(marker.z - run.z) <= POST_APPROACH &&
         Math.abs(marker.x - run.x) <= POST_RADIUS;
       if (run.secondHalf && post) {
-        if (!alongside || run.handoff < 1.2) continue;
+        if (!alongside || run.handoff < 0.55) continue;
         run.handoff = 0;
         run.handoffFlashUntil = run.elapsed + .55;
       } else if (!alongside && !crosses(marker, post ? POST_RADIUS : POUCH_RADIUS)) continue;
@@ -845,7 +855,7 @@
       }
       const warned = run.elapsed - bomb.startedAt >= 1.6;
       const crossed = beforeZ < bomb.z && run.z >= bomb.z;
-      if (run.secondHalf && run.index === 2 && warned) {
+      if (bomb.runwayCrater && warned && (crossed || lead <= 115)) {
         bomb.resolved = true;
         run.lastBlast = { x: bomb.x, z: bomb.z, expires: run.elapsed + 0.65 };
         run.craters.push({ x: bomb.x, z: bomb.z, radius: BOMB_RADIUS });
