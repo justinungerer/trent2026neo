@@ -5,6 +5,7 @@ const W = 480, H = 760;
 const MAX_HULL = 3 + (window.TrentMissionBonus || 0);
 const params = new URLSearchParams(location.search);
 const stage = params.get('stage');
+const practiceHalf = params.get('practiceHalf');
 const scouts = stage === 'the-scout-screen';
 const workshop = stage === 'workshop-approach';
 const intercept = scouts || workshop;
@@ -110,12 +111,18 @@ let state = 'intro', player, enemies, shots, bolts, sparks, parcels, time, score
 let nextWave, nextTarget, bossAt, bossesCleared, aimReleased;
 let finalSpawned, clearAt;
 let regularSpawnCount, eliteWarningUntil;
+let secondHalf = false, midpointScore = 0, continuation, defense;
 const stageTitle = scouts ? 'The Scout Screen' : 'Workshop Approach';
 const stageBrief = scouts
   ? 'Destroy a marked recon plane before it escapes. Then defeat the commander and final boss.'
   : 'Destroy a marked cargo plane before it escapes. Then defeat the commander and final boss.';
 const stars = Array.from({ length: 95 }, (_, i) => ({ x: (i * 179.31) % W, y: (i * 117.69) % H, s: 1 + i % 3 }));
 function reset() {
+  secondHalf = false;
+  midpointScore = 0;
+  continuation = null;
+  defense = null;
+  document.getElementById('protection').hidden = true;
   nextWave = 1.35;
   nextTarget = 14;
   bossesCleared = false;
@@ -133,9 +140,44 @@ function reset() {
   ui.phase.textContent = scouts || workshop ? stageTitle : 'THE FROZEN VALLEY';
   paintStack();
 }
+function beginSecondHalf(savedScore) {
+  keys.clear();
+  reset();
+  secondHalf = true;
+  midpointScore = savedScore;
+  score = savedScore;
+  ui.score.textContent = String(score).padStart(6, '0');
+  nextWave = Infinity;
+  nextTarget = Infinity;
+  bossAt = null;
+  if (scouts) {
+    continuation = { scoutAt: 3, bossAt: null, scoutSpawned: false, supplyAt: null };
+    ui.phase.textContent = 'CHECKPOINT · SCOUT INBOUND';
+  } else if (workshop) {
+    defense = { marks: 3, launched: 0, completed: 0, total: 10, next: 5, active: null };
+    paintProtection();
+    ui.phase.textContent = 'CHECKPOINT · PROTECT THE WORKSHOP';
+  } else {
+    continuation = { supplyAt: null };
+    bossAt = 5;
+    ui.phase.textContent = 'CHECKPOINT · COMMANDER INBOUND';
+  }
+}
+function paintProtection() {
+  const protection = document.getElementById('protection');
+  protection.hidden = !defense;
+  if (defense) protection.textContent = 'WORKSHOP ' + '◆'.repeat(defense.marks) + '◇'.repeat(3 - defense.marks);
+}
 if (intercept) {
   ui.title.textContent = stageTitle;
   ui.brief.textContent = stageBrief;
+}
+if (practiceHalf === 'second') {
+  ui.brief.textContent = scouts
+    ? 'Intercept the marked scout during either pass for a pickup, then defeat the commander. You can win even if it escapes.'
+    : workshop
+      ? 'Defend the signaled lanes. Each bomber group that gets through costs one workshop mark, separate from your hull.'
+      : 'Defeat the agile commander, collect supplies, then attack the flagship. Its wings disable different attacks.';
 }
 function paintStack() {
   ui.weapon.textContent = player.stack.map(name => WEAPONS[name].label).join(' + ');
@@ -162,7 +204,10 @@ ui.action.onclick = () => {
     finishFlight();
     return;
   }
-  if (state !== 'paused') reset();
+  if (state !== 'paused') {
+    if ((state === 'lost' && secondHalf) || practiceHalf === 'second') beginSecondHalf(secondHalf ? midpointScore : 0);
+    else reset();
+  }
   state = 'playing';
   ui.sheet.hidden = true;
 };
@@ -307,6 +352,63 @@ function spawnTarget() {
     age: 0, fire: 1.4, hp, maxHp: hp, objective: true });
   ui.phase.textContent = targetName.toUpperCase() + ' IN RANGE';
 }
+function resolveScout(intercepted) {
+  if (continuation.bossAt !== null) return;
+  continuation.intercepted = intercepted;
+  continuation.bossAt = time + 5;
+  ui.phase.textContent = intercepted ? 'SCOUT INTERCEPTED · PICKUP RELEASED' : 'SCOUT ESCAPED · COMMANDER STILL INBOUND';
+}
+function defenseLane(group) {
+  return [0, 1, 1, 0, 1, 0, 0, 1, 0, 1][group];
+}
+function updateSecondHalf() {
+  if (scouts && !continuation.scoutSpawned && time >= continuation.scoutAt) {
+    continuation.scoutSpawned = true;
+    const scout = { kind: 'drone', hp: 24, maxHp: 24, x: -40, y: 205, direction: 1, age: 0, fire: 2, passes: 0, continuationScout: true };
+    enemies.push(scout);
+    for (const side of [-1, 1]) {
+      enemies.push({ kind: 'skiff', hp: CRAFT.skiff.hp, x: -40, y: 205, age: 0, fire: 2.5, escort: scout, escortSide: side });
+    }
+    ui.phase.textContent = 'MARKED SCOUT · TWO PASSES';
+  }
+  if (scouts && continuation.bossAt !== null && time >= continuation.bossAt && !bossSpawned) {
+    bossSpawned = true;
+    spawnBoss('boss');
+  }
+  if (continuation && continuation.supplyAt !== null && continuation.supplyAt !== undefined && time >= continuation.supplyAt) {
+    continuation.supplyAt = null;
+    spawn();
+    parcels.push({ x: W / 2, y: 300, kind: 'health' });
+    ui.phase.textContent = 'SUPPLY WAVE · FLAGSHIP INBOUND';
+  }
+  if (!defense) return;
+  if (defense.active && defense.active.every(enemy => enemy.hp <= 0 || enemy.escaped)) {
+    defense.active = null;
+    defense.completed++;
+    if (defense.completed === defense.total) {
+      bossesCleared = true;
+      clearAt = time + 2;
+      bolts = [];
+      ui.phase.textContent = 'WORKSHOP SECURE · AIRSPACE CLEAR';
+      return;
+    }
+    defense.next = time + 5;
+  }
+  if (!defense.active && defense.launched < defense.total) {
+    const lane = defenseLane(defense.launched) ? 'RIGHT' : 'LEFT';
+    ui.phase.textContent = 'BOMBERS ' + (defense.launched + 1) + '/' + defense.total + ' · ' + lane + ' LANE';
+    if (time >= defense.next) {
+      const base = lane === 'LEFT' ? W * .25 : W * .75;
+      defense.groupMissed = false;
+      defense.active = Array.from({ length: 3 + Math.floor(defense.launched / 4) }, (_, i) => ({
+        kind: 'hauler', hp: CRAFT.hauler.hp, x: base, base, y: -45 - i * 75,
+        age: 0, fire: 2.5 + i * .4, defenseGroup: defense.launched
+      }));
+      enemies.push(...defense.active);
+      defense.launched++;
+    }
+  }
+}
 function spawnBoss(kind) {
   if (kind === 'flagship') {
     finalSpawned = true;
@@ -315,7 +417,9 @@ function spawnBoss(kind) {
     eliteWarningUntil = time + 2;
   }
   const hp = kind === 'flagship' && intercept ? CRAFT.flagship.hp / 2 : CRAFT[kind].hp;
-  enemies.push({ kind, x: W / 2, y: -110, age: 0, fire: 2.5, hp, maxHp: hp, mode: 0, weaponDrops: 0 });
+  const enemy = { kind, x: W / 2, y: -110, age: 0, fire: 2.5, hp, maxHp: hp, mode: 0, weaponDrops: 0 };
+  if (secondHalf && !intercept && kind === 'flagship') enemy.wings = [60, 60];
+  enemies.push(enemy);
   ui.phase.textContent = kind === 'flagship' ? (scouts ? 'FINAL RECON COMMAND AIRCRAFT' : workshop ? 'FINAL WORKSHOP SIEGE BOMBER' : 'FINAL FLAGSHIP') :
     scouts ? 'SCOUT COMMANDER' : workshop ? 'WORKSHOP COMMANDER' : 'CONVOY SIGNAL JAMMER';
 }
@@ -344,9 +448,9 @@ function shoot(enemy) {
     }
     if (pattern === 0) {
       for (const offset of [-.62, -.41, -.20, 0, .20, .41, .62]) bolt(aim + offset, 206);
-    } else if (pattern === 1) {
+    } else if (pattern === 1 && (!enemy.wings || enemy.wings[0] > 0)) {
       for (const port of [-59, -31, 31, 59]) bolt(Math.PI / 2, 305, port, 26);
-    } else {
+    } else if (pattern === 2 && (!enemy.wings || enemy.wings[1] > 0)) {
       for (const port of [-64, 64]) {
         const angle = Math.atan2(player.y - enemy.y, player.x - enemy.x - port);
         for (const offset of [-.16, 0, .16]) bolt(angle + offset, 258, port, 14);
@@ -368,6 +472,50 @@ function shoot(enemy) {
 function fly(enemy, dt) {
   const spec = CRAFT[enemy.kind];
   enemy.age += dt;
+  if (enemy.escort) {
+    if (enemy.escort.hp <= 0 || enemy.escort.escaped) {
+      enemy.escaped = true;
+      return;
+    }
+    const sinceTurn = enemy.escort.age - (enemy.escort.turnAt || 0);
+    const separation = 38 + 50 * Math.max(0, 1 - sinceTurn / 2);
+    enemy.x = enemy.escort.x + enemy.escortSide * separation;
+    enemy.y = enemy.escort.y + 55;
+    return;
+  }
+  if (enemy.continuationScout) {
+    enemy.x += enemy.direction * 110 * dt;
+    if (enemy.direction > 0 ? enemy.x > W + 40 : enemy.x < -40) {
+      enemy.passes++;
+      if (enemy.passes === 2) {
+        enemy.escaped = true;
+        resolveScout(false);
+      } else {
+        enemy.direction *= -1;
+        enemy.turnAt = enemy.age;
+        ui.phase.textContent = 'MARKED SCOUT · FINAL PASS';
+      }
+    }
+    return;
+  }
+  if (enemy.defenseGroup !== undefined) {
+    enemy.y += 88 * dt;
+    enemy.x = enemy.base + Math.sin(enemy.age) * 25;
+    if (enemy.y > H + 40) {
+      enemy.escaped = true;
+      if (!defense.groupMissed) {
+        defense.groupMissed = true;
+        defense.marks--;
+        paintProtection();
+        if (!defense.marks) {
+          overlay('lost', 'WORKSHOP OVERRUN', 'The bombers got through. Retry from the checkpoint with three workshop marks.', 'Retry checkpoint');
+        } else {
+          ui.phase.textContent = 'BOMBERS GOT THROUGH · WORKSHOP MARK LOST';
+        }
+      }
+    }
+    return;
+  }
   if (enemy.direction) {
     enemy.x += enemy.direction * 152 * dt;
     if (enemy.direction > 0 ? enemy.x > W + 65 : enemy.x < -65) {
@@ -392,7 +540,9 @@ function fly(enemy, dt) {
   if (largeCraft(enemy.kind)) {
     const final = enemy.kind === 'flagship';
     enemy.y = Math.min(final ? 162 : 144, enemy.y + spec.speed * dt);
-    enemy.x = 240 + Math.sin(enemy.age * (final ? .86 : 1.1)) * (final ? 87 : 113);
+    const frequency = secondHalf && !intercept ? (final ? .58 : 1.65) : (final ? .86 : 1.1);
+    const span = secondHalf && !intercept ? (final ? 65 : 145) : (final ? 87 : 113);
+    enemy.x = 240 + Math.sin(enemy.age * frequency) * span;
     return;
   }
   let speed = spec.speed, amp = 40, freq = 1.4;
@@ -429,8 +579,10 @@ function hit() {
   if (!player.hull) {
     if (bossesCleared) {
       clearFlight('Santa’s last broadcast is recovered.');
+      return true;
     } else {
-      const remaining = intercept && bossAt === null ? 'Destroy a marked target and the stage boss to advance.'
+      const remaining = secondHalf ? 'Retry from the checkpoint with full hull and your starting laser.'
+        : intercept && bossAt === null ? 'Destroy a marked target and the stage boss to advance.'
         : 'Defeat the remaining boss to advance.';
       overlay('lost', 'SLEIGH DOWN', remaining + ' Score: ' + score + '.', 'Retry level');
     }
@@ -474,8 +626,13 @@ function fell(enemy) {
     rollHealthDrop(enemy.x, enemy.y + 44, HEALTH_DROP_RATIO);
     ui.phase.textContent = targetName.toUpperCase() + ' DOWN · COMMANDER INBOUND';
   }
+  if (enemy.continuationScout) {
+    resolveScout(true);
+    parcels.push({ x: enemy.x, y: enemy.y, kind: 'laser' });
+  }
   if (enemy.kind === 'boss') {
-    flagshipAt = time + 30;
+    flagshipAt = time + (secondHalf ? 15 : 30);
+    if (secondHalf) continuation.supplyAt = time + 3;
     ui.phase.textContent = 'COMMANDER DOWN · PUSH THROUGH THE FINAL PATROLS';
   }
   if (enemy.kind === 'flagship') {
@@ -488,8 +645,15 @@ function fell(enemy) {
   ui.score.textContent = String(score).padStart(6, '0');
 }
 function clearFlight(result) {
+  if (!secondHalf && practiceHalf !== 'first') {
+    beginSecondHalf(score);
+    return;
+  }
   const campaign = params.has('runId') && window.parent !== window;
   overlay('cleared', 'LEVEL CLEARED', result + ' Final score: ' + score + '.', campaign ? 'Continue' : 'Fly again');
+  if (window.parent === window) {
+    window.dispatchEvent(new CustomEvent('frosted-skies:complete', { detail: { score, hull: player.hull } }));
+  }
 }
 function finishFlight() {
   if (state !== 'cleared') return;
@@ -506,6 +670,13 @@ function finishFlight() {
 }
 function harm(enemy, dmg, x, y) {
   if (enemy.hp <= 0) return;
+  if (enemy.wings) {
+    const side = x < enemy.x - 30 ? 0 : x > enemy.x + 30 ? 1 : -1;
+    if (side >= 0 && enemy.wings[side] > 0) {
+      enemy.wings[side] = Math.max(0, enemy.wings[side] - dmg);
+      if (!enemy.wings[side]) ui.phase.textContent = (side === 0 ? 'LEFT CANNON' : 'RIGHT SPREAD') + ' DISABLED';
+    }
+  }
   enemy.hp -= dmg;
   if (enemy.kind === 'flagship') {
     const quartersLost = Math.min(4, Math.floor((enemy.maxHp - Math.max(0, enemy.hp)) / (enemy.maxHp / 4)));
@@ -627,6 +798,7 @@ function update(dt) {
   player.bank += (clamp((player.x - x0) * .12, -.65, .65) - player.bank) * Math.min(dt * 13, 1);
   armWeapons(dt);
   if (state !== 'playing') return;
+  if (secondHalf) updateSecondHalf();
   if (!finalSpawned && time >= nextWave) {
     spawn();
     nextWave = time + (bossesCleared ? 5.5 : bossSpawned ? 9 : workshop ? 6 : 5.15);
@@ -648,6 +820,7 @@ function update(dt) {
     enemy.impact = Math.max(0, (enemy.impact || 0) - dt);
     enemy.fire -= dt;
     fly(enemy, dt);
+    if (state !== 'playing') return;
     if (!enemy.escaped && enemy.x >= 0 && enemy.x <= W && enemy.y > 15 && enemy.y < 440 && enemy.fire <= 0) shoot(enemy);
   }
   for (const shot of shots) {
@@ -685,13 +858,13 @@ function update(dt) {
     b.y += b.vy * dt;
     if (Math.hypot(b.x - player.x, b.y - player.y) < 16) {
       b.y = 900;
-      hit();
+      if (hit()) return;
       if (state !== 'playing') return;
     }
   }
   for (const enemy of enemies) {
     if (enemy.hp > 0 && Math.hypot(enemy.x - player.x, enemy.y - player.y) < CRAFT[enemy.kind].touch) {
-      hit();
+      if (hit()) return;
       if (state !== 'playing') return;
     }
   }
@@ -791,6 +964,15 @@ function render() {
   fog.addColorStop(1, '#060d20aa');
   g.fillStyle = fog;
   g.fillRect(0, 0, W, H);
+  if (defense && !defense.active && defense.launched < defense.total) {
+    const left = defenseLane(defense.launched) === 0;
+    g.fillStyle = 'rgba(255, 190, 90, .16)';
+    g.fillRect(left ? 0 : W / 2, 0, W / 2, H);
+    g.fillStyle = colors.gold;
+    g.font = 'bold 18px system-ui';
+    g.textAlign = 'center';
+    g.fillText('INCOMING ↓', left ? W / 4 : W * .75, 135);
+  }
   for (const st of stars) {
     if (reduceMotion.matches && st.s > 1) continue;
     const y = (st.y + scroll * (.6 + st.s * .32)) % H;
@@ -812,6 +994,25 @@ function render() {
       g.font = 'bold 12px system-ui';
       g.textAlign = 'center';
       g.fillText('TARGET · ' + Math.ceil(Math.max(0, targetSeconds - enemy.age)) + 's', enemy.x, enemy.y - spec.hy - 15);
+    }
+    if (enemy.continuationScout) {
+      g.fillStyle = colors.gold;
+      g.font = 'bold 12px system-ui';
+      g.textAlign = 'center';
+      g.fillText('SCOUT · PASS ' + (enemy.passes + 1) + '/2', enemy.x, enemy.y - spec.hy - 15);
+    }
+    if (enemy.wings) {
+      g.font = 'bold 10px system-ui';
+      g.textAlign = 'center';
+      for (let side = 0; side < 2; side++) {
+        const x = enemy.x + (side ? 55 : -55);
+        g.strokeStyle = enemy.wings[side] > 0 ? colors.gold : colors.blue;
+        g.beginPath();
+        g.arc(x, enemy.y, 17, 0, Math.PI * 2);
+        g.stroke();
+        g.fillStyle = enemy.wings[side] > 0 ? colors.gold : colors.blue;
+        g.fillText(enemy.wings[side] > 0 ? (side ? 'SPREAD' : 'CANNON') : 'OFF', x, enemy.y + 28);
+      }
     }
     if (enemy.impact > 0) {
       g.globalAlpha = enemy.impact * 4;

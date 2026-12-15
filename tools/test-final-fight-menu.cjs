@@ -298,6 +298,8 @@ const hooks = fs.readFileSync(path.join(__dirname, 'test-chimney-expansion.cjs')
       await frostFrame.locator('#sheet').waitFor({ state: 'hidden' });
       assert.equal(await page.locator('#turn-gate').isHidden(), true);
       await frost.evaluate(() => clearFlight('Level cleared.'));
+      assert.equal(await frostFrame.locator('#sheet').isHidden(), true);
+      await frost.evaluate(() => clearFlight('Level cleared.'));
       await frostFrame.getByRole('button', { name: 'Continue', exact: true }).tap();
     }
     await playChapter.waitFor();

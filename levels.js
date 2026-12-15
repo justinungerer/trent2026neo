@@ -76,6 +76,7 @@ window.TrentLevels = {
     {
       "id": "the-scout-screen",
       "title": "The Scout Screen",
+      "secondHalf": true,
       "lines": [
         "Searchlights swept the valley as Trent rose into the snow.",
         "The first silhouettes broke through the beam.",
@@ -85,6 +86,7 @@ window.TrentLevels = {
     {
       "id": "workshop-approach",
       "title": "Workshop Approach",
+      "secondHalf": true,
       "lines": [
         "The workshop roofs came into view beneath the cloud.",
         "Three heavy craft dropped out of the haze behind their escorts.",
@@ -95,6 +97,7 @@ window.TrentLevels = {
       "id": "defend-the-workshop",
       "title": "Frosted Skies",
       "original": true,
+      "secondHalf": true,
       "lines": [
         "Trent had reached the workshop, but the raid was not over.",
         "More aircraft appeared above the valley, heading for the lights below.",
