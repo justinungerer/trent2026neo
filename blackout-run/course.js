@@ -90,12 +90,23 @@
     forks: level.forks.map(([start, end, side]) => ({ start: distance(start), end: distance(end), side })),
     attacks: { ...level.attacks, start: distance(level.attacks.start), end: distance(level.attacks.end) }
   }));
+  const continuations = levels.map((level, index) => ({
+    ...level,
+    markers: (index === 0 ? [1665, 3835, 5815] : index === 1 ? [1200, 3350, 5250] : []).map(distance),
+    forks: (index === 0
+      ? [[630, 1630, 1], [2730, 3800, -1], [4680, 5780, 1]]
+      : index === 1
+        ? [[400, 1800, -1], [2500, 4000, 1], [4500, 5900, -1]]
+        : [[500, 1400, -1], [2000, 3000, 1], [3500, 4600, -1], [5200, 6200, 1]]
+    ).map(([start, end, side]) => ({ start: distance(start), end: distance(end), side }))
+  }));
 
   const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
   function sfx(kind) {
     if (typeof window !== 'undefined' && window.TrentSfx) window.TrentSfx.play(kind);
   }
-  function center(levelIndex, z) {
+  function center(levelIndex, z, secondHalf = false) {
+    if (secondHalf) z = courseLength(levelIndex) - z;
     const slope = COURSE_WIDTH_SCALE * (1.45 * Math.sin(z / distance(261) + levelIndex) + 0.9 * Math.sin(z / distance(109) + levelIndex * 2));
     const bends = ZIGZAGS[levelIndex];
     if (!bends || z <= bends[0][0] || z >= bends.at(-1)[0]) return slope;
@@ -118,24 +129,24 @@
     return index === 2 ? tuned * 1.25 : tuned;
   }
 
-  function trails(levelIndex, z) {
-    const main = center(levelIndex, z);
+  function trails(levelIndex, z, secondHalf = false) {
+    const main = center(levelIndex, z, secondHalf);
     const mainWidth = levelIndex === 2 ? MAIN_WIDTH * 1.5 : MAIN_WIDTH;
     const path = [{ x: main, width: mainWidth }];
-    for (const fork of levels[levelIndex].forks) {
+    for (const fork of (secondHalf ? continuations : levels)[levelIndex].forks) {
       if (z > fork.start && z < fork.end) path.push({ x: main + forkOffset(fork, z), width: BRANCH_WIDTH });
     }
     return path;
   }
 
-  function bombTarget(index, z, aim) {
-    const targets = trails(index, z).map(({ x, width }) =>
+  function bombTarget(index, z, aim, secondHalf = false) {
+    const targets = trails(index, z, secondHalf).map(({ x, width }) =>
       clamp(aim, x - width + BOMB_RADIUS, x + width - BOMB_RADIUS));
     return targets.reduce((nearest, x) => Math.abs(x - aim) < Math.abs(nearest - aim) ? x : nearest);
   }
 
-  function treeLine(index, z) {
-    const path = trails(index, z);
+  function treeLine(index, z, secondHalf = false) {
+    const path = trails(index, z, secondHalf);
     return {
       left: Math.min(...path.map(lane => lane.x - lane.width)),
       right: Math.max(...path.map(lane => lane.x + lane.width))
@@ -150,10 +161,14 @@
     };
   }
 
-  function createCourse(index) {
-    const level = levels[index];
+  const geometry = { center, trails, treeLine };
+  function createCourse(index, secondHalf = false) {
+    const level = (secondHalf ? continuations : levels)[index];
+    const center = (i, z) => geometry.center(i, z, secondHalf);
+    const trails = (i, z) => geometry.trails(i, z, secondHalf);
+    const treeLine = (i, z) => geometry.treeLine(i, z, secondHalf);
     const length = courseLength(index);
-    const random = courseRandom(index);
+    const random = courseRandom(index + (secondHalf ? 3 : 0));
     const markers = level.markers.map((z, id) => {
       const path = trails(index, z);
       return { type: level.marker, z, id, x: (path[1] || path[0]).x, scale: level.marker ? 2 : 1 };
@@ -187,6 +202,15 @@
           runway: !gun && !offRoad,
           offRoad,
           shooterX: side < 0 ? edge.left - 4.8 : edge.right + 4.8
+        });
+      }
+    }
+    if (secondHalf && index === 2) {
+      attacks.length = 0;
+      for (let i = 0; i < 8; i++) {
+        attacks.push({
+          kind: 'bomb', z: length * (i + 1) / 9, side: i % 2 ? 1 : -1,
+          runway: true, offRoad: false
         });
       }
     }
@@ -524,7 +548,9 @@
     for (const fork of level.forks) {
       const span = fork.start + ':' + fork.end;
       const twins = level.forks.filter(other => other.start === fork.start && other.end === fork.end);
-      const marker = markers.find(item => item.z > fork.start && item.z < fork.end);
+      const marker = markers.find(item => secondHalf && index === 0
+        ? item.z > fork.end && item.z - fork.end <= distance(80)
+        : item.z > fork.start && item.z < fork.end);
       if (twins.length > 1) {
         const wanted = marker ? Math.sign(marker.x - center(index, marker.z)) : twins[0].side;
         if (fork.side !== wanted || signedSpans.has(span)) continue;
@@ -533,9 +559,10 @@
         const rivals = level.forks.filter(other => other !== fork && marker.z > other.start && marker.z < other.end);
         if (rivals.length && Math.sign(marker.x - center(index, marker.z)) !== fork.side) continue;
       }
-      const objective = Boolean(marker) && Math.sign(marker.x - center(index, marker.z)) === fork.side;
+      const objective = Boolean(marker) && (secondHalf && index === 0 ||
+        Math.sign(marker.x - center(index, marker.z)) === fork.side);
       if (!objective) continue;
-      const branchLabel = index === 0 ? 'Dispatch pouch' : 'Relay message';
+      const branchLabel = secondHalf && index === 0 ? 'Quick dispatch · wide trail ahead' : index === 0 ? 'Dispatch pouch' : 'Relay message';
       const entrance = forkEntrances.get(fork);
       const z = entrance ? entrance.z - 14 : fork.start;
       const x = entrance ? entrance.x : center(index, z) + fork.side * 8.5;
@@ -579,6 +606,20 @@
         }
       });
     }
+    if (secondHalf && index === 1) {
+      for (const list of [attacks, obstacles, trees]) {
+        for (let i = list.length - 1; i >= 0; i--) {
+          const margin = list === attacks ? WARNING_DISTANCE + 180 : 145;
+          if (markers.some(marker => Math.abs(marker.z - list[i].z) < margin)) list.splice(i, 1);
+        }
+      }
+    }
+    if (secondHalf && index === 2) {
+      for (let i = obstacles.length - 1; i >= 0; i--) {
+        if (attacks.some(attack => obstacles[i].z >= attack.z - WARNING_DISTANCE - 100 &&
+          obstacles[i].z <= attack.z + 100)) obstacles.splice(i, 1);
+      }
+    }
     const finish = { type: index === 2 ? 'hangar' : 'cabin', z: length + 27, x: center(index, length) };
     const separateFromPickups = items => {
       for (const item of items) {
@@ -597,7 +638,7 @@
     return { length, markers, obstacles, attacks, trees, hearts, objects: trees.concat(edgeMarkers, snowbanks, obstacles, signs, markers, hearts, finish).sort((a, b) => b.z - a.z) };
   }
 
-  function restore(run, z, x = center(run.index, z)) {
+  function restore(run, z, x = center(run.index, z, run.secondHalf)) {
     run.z = z;
     run.x = x;
     run.target = run.x;
@@ -609,13 +650,14 @@
     run.attack = null;
     run.lastBlast = null;
     run.pendingReturn = null;
+    if (run.secondHalf) run.handoff = 0;
   }
 
-  function createRun(index, bonus = 0) {
+  function createRun(index, bonus = 0, secondHalf = false) {
     const run = {
-      index, level: levels[index], course: createCourse(index), checkpoint: 0, collected: new Set(),
+      index, secondHalf, level: (secondHalf ? continuations : levels)[index], course: createCourse(index, secondHalf), checkpoint: 0, collected: new Set(),
       elapsed: 0, loops: 0, crashes: 0, damage: 0, fallLimit: Math.min(6, 3 + bonus), finished: false, failed: false,
-      notice: '', noticeUntil: 0, braking: false
+      notice: '', noticeUntil: 0, braking: false, handoff: 0, handoffFlashUntil: 0, craters: [], closedLane: null
     };
     restore(run, 0);
     run.grace = 0;
@@ -631,6 +673,23 @@
     restore(run, run.checkpoint);
     run.damage = 0;
     announce(run, 'Back at the checkpoint. Your dispatch is safe.');
+  }
+
+  function beginSecondHalf(run) {
+    run.secondHalf = true;
+    run.level = continuations[run.index];
+    run.course = createCourse(run.index, true);
+    run.checkpoint = 0;
+    run.collected = new Set();
+    run.damage = 0;
+    run.failed = false;
+    run.finished = false;
+    run.handoff = 0;
+    run.handoffFlashUntil = 0;
+    run.craters = [];
+    run.closedLane = null;
+    restore(run, 0);
+    announce(run, 'Checkpoint reached. Lives restored.');
   }
 
   function takeHit(run, message) {
@@ -661,13 +720,15 @@
       run.loops++;
       const fork = run.level.forks.find(item =>
         missed.z > item.start && missed.z < item.end &&
-        Math.sign(missed.x - center(run.index, missed.z)) === item.side
-      ) || run.level.forks.find(item => missed.z > item.start && missed.z < item.end);
+        Math.sign(missed.x - center(run.index, missed.z, run.secondHalf)) === item.side
+      ) || run.level.forks.find(item => missed.z > item.start && missed.z < item.end) ||
+        (run.secondHalf && run.index === 0 && run.level.forks.find(item =>
+          missed.z > item.end && missed.z - item.end <= distance(80)));
       const returnPoint = fork ? Math.max(0, fork.start - distance(28)) : Math.max(0, missed.z - distance(145));
-      const restartX = center(run.index, returnPoint);
+      const restartX = center(run.index, returnPoint, run.secondHalf);
       restore(run, returnPoint, restartX);
       run.target = restartX;
-      announce(run, 'One life lost. Back before the split.', 6);
+      announce(run, run.secondHalf && run.index === 1 ? 'Another approach to the relay.' : 'One life lost. Back before the split.', 6);
       return;
     }
     const falling = run.elapsed - run.lastCrash < FALL_SECONDS;
@@ -679,21 +740,26 @@
     }
     const beforeZ = run.z;
     const beforeX = run.x;
-    const offTrail = !trails(run.index, run.z).some(lane => Math.abs(run.x - lane.x) <= lane.width);
+    const offTrail = !trails(run.index, run.z, run.secondHalf).some(lane => Math.abs(run.x - lane.x) <= lane.width);
     const fork = run.level.forks.find(item => beforeZ > item.start && beforeZ < item.end);
-    const shortcut = run.index === 2 && fork && Math.abs(run.x - center(run.index, beforeZ) - forkOffset(fork, beforeZ)) < 2 && Math.abs(forkOffset(fork, beforeZ)) > 4;
+    const shortcut = (run.index === 2 || (run.secondHalf && run.index === 0)) && fork &&
+      Math.abs(run.x - center(run.index, beforeZ, run.secondHalf) - forkOffset(fork, beforeZ)) < 2 && Math.abs(forkOffset(fork, beforeZ)) > 4;
     const pace = paceFor(run.index);
     const preferredSpeed = falling ? 9 : offTrail ? distance(20) * pace : shortcut ? distance(38) * pace : CRUISE * pace;
-    run.braking = input.brake;
-    if (input.brake && !falling) run.speed = Math.max(0, run.speed - STOP_DECELERATION * dt);
+    const handoffPost = run.secondHalf && run.index === 1 && run.course.markers.find(marker =>
+      !run.collected.has(marker.id) && Math.abs(marker.z - run.z) <= POST_APPROACH &&
+      Math.abs(marker.x - run.x) <= POST_RADIUS);
+    const brake = input.brake || Boolean(handoffPost && !input.steer);
+    run.braking = brake;
+    if (brake && !falling) run.speed = Math.max(0, run.speed - STOP_DECELERATION * dt);
     else run.speed += (preferredSpeed - run.speed) * Math.min(1, dt * 3);
     run.z += dt * run.speed;
     run.elapsed += dt;
     run.grace = Math.max(0, run.grace - dt);
-    const { left, right } = treeLine(run.index, run.z);
-    if (!falling && !input.brake && input.steer) run.target += input.steer * dt * 15;
+    const { left, right } = treeLine(run.index, run.z, run.secondHalf);
+    if (!falling && !brake && input.steer) run.target += input.steer * dt * 15;
     run.target = clamp(run.target, left, right);
-    const steering = !falling && !input.brake;
+    const steering = !falling && !brake;
     const offset = run.target - run.x;
     const desiredVelocity = steering ? clamp(offset * 10, -23, 23) : 0;
     const response = 1 - Math.exp(-dt * 13);
@@ -707,12 +773,22 @@
       const fraction = (object.z - beforeZ) / (run.z - beforeZ);
       return Math.abs(beforeX + (run.x - beforeX) * fraction - object.x) < radius;
     }
+    if (run.secondHalf && run.index === 1) {
+      const inPocket = run.course.markers.some(marker => !run.collected.has(marker.id) &&
+        Math.abs(marker.z - run.z) <= POST_APPROACH && Math.abs(marker.x - run.x) <= POST_RADIUS);
+      if (inPocket && !input.steer && !falling && run.speed < 1) run.handoff += dt;
+      else run.handoff = 0;
+    }
     for (const marker of run.course.markers) {
       if (run.collected.has(marker.id)) continue;
       const post = marker.type === 'post';
       const alongside = post && Math.abs(marker.z - run.z) <= POST_APPROACH &&
         Math.abs(marker.x - run.x) <= POST_RADIUS;
-      if (!alongside && !crosses(marker, post ? POST_RADIUS : POUCH_RADIUS)) continue;
+      if (run.secondHalf && post) {
+        if (!alongside || run.handoff < 1.2) continue;
+        run.handoff = 0;
+        run.handoffFlashUntil = run.elapsed + .55;
+      } else if (!alongside && !crosses(marker, post ? POST_RADIUS : POUCH_RADIUS)) continue;
       run.collected.add(marker.id);
       sfx('paper');
       announce(run, marker.type === 'post' ? 'Dispatch confirmed.' : 'Dispatch pouch recovered.');
@@ -728,9 +804,9 @@
     const missed = run.course.markers.find(marker => !run.collected.has(marker.id) && run.z > marker.z + distance(72));
     if (missed && !falling) {
       run.pendingReturn = { marker: missed, remaining: MISSED_WARNING_SECONDS };
-      run.damage++;
+      if (!(run.secondHalf && run.index === 1)) run.damage++;
       sfx('knock');
-      sfx('body');
+      if (!(run.secondHalf && run.index === 1)) sfx('body');
       run.speed = 0;
       run.lateralVelocity = 0;
       run.braking = true;
@@ -749,15 +825,15 @@
       const lead = bomb.z - run.z;
       if (!bomb.startedAt && lead <= WARNING_DISTANCE && lead > 0) {
         if (bomb.offRoad) {
-          bomb.x = center(run.index, bomb.z) + bomb.side * (RUNWAY_HALF + BOMB_RADIUS + 1.1);
+          bomb.x = center(run.index, bomb.z, run.secondHalf) + bomb.side * (RUNWAY_HALF + BOMB_RADIUS + 1.1);
         } else if (bomb.runway) {
-          const mid = center(run.index, bomb.z);
+          const mid = center(run.index, bomb.z, run.secondHalf);
           const span = Math.max(0.4, RUNWAY_HALF - BOMB_RADIUS);
           const n = Math.sin(bomb.z * 12.9898) * 43758.5453;
           const unit = (n - Math.floor(n)) * 2 - 1;
-          bomb.x = mid + unit * span;
+          bomb.x = mid + (run.secondHalf ? bomb.side * span * 0.6 : unit * span);
         } else {
-          bomb.x = bombTarget(run.index, bomb.z, run.x);
+          bomb.x = bombTarget(run.index, bomb.z, run.x, run.secondHalf);
         }
         bomb.startedAt = run.elapsed;
         sfx('plane');
@@ -769,7 +845,14 @@
       }
       const warned = run.elapsed - bomb.startedAt >= 1.6;
       const crossed = beforeZ < bomb.z && run.z >= bomb.z;
-      if (warned && crossed) {
+      if (run.secondHalf && run.index === 2 && warned) {
+        bomb.resolved = true;
+        run.lastBlast = { x: bomb.x, z: bomb.z, expires: run.elapsed + 0.65 };
+        run.craters.push({ x: bomb.x, z: bomb.z, radius: BOMB_RADIUS });
+        run.closedLane = { side: bomb.side, z: bomb.z, until: run.elapsed + 4 };
+        announce(run, bomb.side < 0 ? 'Left runway lane closed. Cross right.' : 'Right runway lane closed. Cross left.');
+        sfx('blast');
+      } else if (warned && crossed) {
         bomb.resolved = true;
         run.lastBlast = { x: bomb.x, z: bomb.z, expires: run.elapsed + 0.65 };
         sfx('blast');
@@ -783,7 +866,7 @@
         if (!attack.locked) {
           const adjustment = RIFLE_TRACK_SPEED * dt;
           attack.aim += clamp(run.x - attack.aim, -adjustment, adjustment);
-          const edge = treeLine(run.index, attack.z);
+          const edge = treeLine(run.index, attack.z, run.secondHalf);
           attack.bandLeft = clamp(attack.aim - RIFLE_SWEEP, edge.left + 0.5, edge.right - 0.5);
           attack.bandRight = clamp(attack.aim + RIFLE_SWEEP, edge.left + 0.5, edge.right - 0.5);
           attack.bandNear = attack.z;
@@ -809,6 +892,15 @@
         if (run.z >= attack.z + 2 * GUN_SHOT_SPACING) run.attack = null;
     }
     if (run.grace === 0 && run.z !== beforeZ) {
+      const crater = run.secondHalf && run.index === 2 && run.craters.find(item => crosses(item, item.radius));
+      const lane = run.closedLane;
+      const laneClosed = lane && run.elapsed < lane.until && crosses({
+        z: lane.z,
+        x: center(run.index, lane.z, true) + lane.side * RUNWAY_HALF / 2
+      }, RUNWAY_HALF / 2);
+      if (crater || laneClosed) {
+        takeHit(run, 'The bomb crater knocked you down.');
+      }
       const tree = run.course.trees.some(pine => {
         const depth = 3.2 * pine.scale;
         if (pine.z < beforeZ - depth || pine.z > run.z + depth) return false;
@@ -818,8 +910,8 @@
         const fraction = clamp(-(x * dx + z * dz) / (dx * dx + dz * dz), 0, 1);
         return (x + fraction * dx) ** 2 + (z + fraction * dz) ** 2 <= 1;
       });
-      if (tree) takeHit(run, 'You hit a tree.');
-      else {
+      if (!crater && !laneClosed && tree) takeHit(run, 'You hit a tree.');
+      else if (!crater && !laneClosed) {
         const obstacle = run.course.obstacles.find(item => crosses(item, item.radius));
         if (obstacle) takeHit(run, OBSTACLE_HITS[obstacle.type]);
       }
@@ -835,5 +927,5 @@
     if (!falling && !run.failed && run.z >= run.course.length && run.collected.size === run.level.markers.length) run.finished = true;
   }
 
-  return { levels, DISTANCE, WARNING_DISTANCE, BOMB_RADIUS, BOMB_FLIGHT, RUNWAY_HALF, GUN_SHOT_SPACING, RIFLE_SWEEP, FALL_SECONDS, POST_RADIUS, POST_APPROACH, clamp, center, trails, treeLine, createRun, retryCheckpoint, step };
+  return { levels, DISTANCE, WARNING_DISTANCE, BOMB_RADIUS, BOMB_FLIGHT, RUNWAY_HALF, GUN_SHOT_SPACING, RIFLE_SWEEP, FALL_SECONDS, POST_RADIUS, POST_APPROACH, clamp, center, trails, treeLine, createRun, beginSecondHalf, retryCheckpoint, step };
 });

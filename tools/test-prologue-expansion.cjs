@@ -312,7 +312,8 @@ const server = http.createServer((req, res) => {
     await menu.locator('#test-mode').click();
     assert.ok(await half.isVisible());
     assert.equal(await half.inputValue(), 'all');
-    for (let i = 1; i < await rows.count(); i++) {
+    assert.equal(await rows.nth(1).locator('.chapter-half option[value="second"]').isDisabled(), false);
+    for (let i = 2; i < await rows.count(); i++) {
       const option = rows.nth(i).locator('.chapter-half option[value="second"]');
       assert.equal(await option.isDisabled(), true);
       assert.match(await option.textContent(), /not available/);

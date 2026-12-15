@@ -93,12 +93,15 @@ test('half selection is practice-only and rejects unfinished second halves', () 
   ), context);
   const prologue = chapters.find(chapter => chapter.id === 'prologue');
   const night = chapters.find(chapter => chapter.id === 'night');
+  const frost = chapters.find(chapter => chapter.id === 'frost');
   context.launchGame(prologue, 0, () => {}, 1, 'second');
   assert.equal(run.practiceHalf, 'second');
   assert.equal(run.levelIndex, 1);
   context.launchGame(night, 0, () => {}, 1, 'first');
   assert.equal(run.practiceHalf, 'first');
-  assert.throws(() => context.launchGame(night, 0, () => {}, 1, 'second'), /not available/);
+  context.launchGame(night, 0, () => {}, 1, 'second');
+  assert.equal(run.practiceHalf, 'second');
+  assert.throws(() => context.launchGame(frost, 0, () => {}, 1, 'second'), /not available/);
   context.testMode = false;
   context.launchGame(prologue, 0, () => {}, 1, 'second');
   assert.equal(run.practiceHalf, null);

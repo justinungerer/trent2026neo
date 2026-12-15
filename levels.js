@@ -39,6 +39,7 @@ window.TrentLevels = {
     {
       "id": "the-broken-dispatch",
       "title": "The Broken Dispatch",
+      "secondHalf": true,
       "videoVersion": "night-blender-1",
       "lines": [
         "The signal died before the warning was complete.",
@@ -49,6 +50,7 @@ window.TrentLevels = {
     {
       "id": "lights-across-the-valley",
       "title": "Lights Across the Valley",
+      "secondHalf": true,
       "videoVersion": "night-blender-1",
       "lines": [
         "The recovered pages confirmed the target. Santa’s workshop was next.",
@@ -59,6 +61,7 @@ window.TrentLevels = {
     {
       "id": "beat-the-blackout",
       "title": "Beat the Blackout",
+      "secondHalf": true,
       "videoVersion": "runway-raid",
       "filmSeconds": 34,
       "lines": [

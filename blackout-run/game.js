@@ -1,11 +1,12 @@
 'use strict';
 
 (() => {
-  const { levels, DISTANCE, BOMB_RADIUS, BOMB_FLIGHT, RUNWAY_HALF, GUN_SHOT_SPACING, RIFLE_SWEEP, FALL_SECONDS, POST_RADIUS, POST_APPROACH, clamp, center, createRun, retryCheckpoint, step } = BlackoutRun;
+  const { levels, DISTANCE, BOMB_RADIUS, BOMB_FLIGHT, RUNWAY_HALF, GUN_SHOT_SPACING, RIFLE_SWEEP, FALL_SECONDS, POST_RADIUS, POST_APPROACH, clamp, center, createRun, beginSecondHalf, retryCheckpoint, step } = BlackoutRun;
   const el = id => document.getElementById(id);
   const params = new URLSearchParams(location.search);
   const embedded = window.parent !== window && params.has('runId');
   const stage = levels.findIndex(level => level.id === params.get('stage'));
+  const practiceHalf = params.get('practiceHalf');
   const bonus = /^[1-3]$/.test(params.get('bonus') || '') ? Number(params.get('bonus')) : 0;
 
   function sendToCampaign(type) {
@@ -93,6 +94,13 @@
     motionPhase = 0;
     brakeBlend = 0;
     el('briefing').textContent = levels[index].briefing;
+    if (practiceHalf === 'second') {
+      el('briefing').textContent = index === 0
+        ? 'Start at the checkpoint. Follow the quick forks or the wider trail and recover the new pouches.'
+        : index === 1
+          ? 'Start at the checkpoint. Release the arrows in each gold zone to hand over the warning.'
+          : 'Start at the checkpoint. Cross away from each warned runway lane and its crater.';
+    }
     if (embedded) el('mode-label').textContent = `Chapter 1 · Level ${index + 1} · ${levels[index].title}`;
     el('briefing-bonus').hidden = bonus === 0;
     if (bonus) el('briefing-bonus').textContent = `Quiz bonus · ${bonus} extra ${bonus === 1 ? 'life' : 'lives'}.`;
@@ -102,7 +110,7 @@
 
   function start(index) {
     selected = index;
-    run = createRun(index, bonus);
+    run = createRun(index, bonus, practiceHalf === 'second');
     run.speed = 0;
     cameraX = run.x;
     lean = 0;
@@ -123,6 +131,10 @@
   }
 
   function gameOver() {
+    el('gameover-copy').textContent = run.secondHalf
+      ? 'Return to the midpoint with your starting lives.'
+      : 'Rudolph was made into hamburgers.';
+    el('restart-level').textContent = run.secondHalf ? 'Retry from midpoint' : 'Restart level';
     show('gameover');
   }
 
@@ -135,7 +147,13 @@
     'menu-back': () => choose(selected),
     'restart-sequence': () => sendToCampaign('trent:restart-minigame'),
     replay: () => start(selected),
-    'restart-level': () => start(selected),
+    'restart-level': () => {
+      if (run.secondHalf) {
+        beginSecondHalf(run);
+        cameraX = run.x;
+        show('run');
+      } else start(selected);
+    },
     next: () => selected === 2 ? choose(selected) : start(selected + 1)
   };
   for (const [id, handler] of Object.entries(actions)) el(id).addEventListener('click', handler);
@@ -250,8 +268,8 @@
     for (let mark = first; mark < run.z + 520; mark += step) {
       const near = mark - run.z;
       const far = near + step + 2;
-      const beginX = center(run.index, mark);
-      const endX = center(run.index, mark + step);
+      const beginX = center(run.index, mark, run.secondHalf);
+      const endX = center(run.index, mark + step, run.secondHalf);
       const corners = [project(beginX - half, near, view), project(beginX + half, near, view),
         project(endX + half, far, view), project(endX - half, far, view)];
       ctx.beginPath();
@@ -265,8 +283,8 @@
     for (let mark = dash; mark < run.z + 500; mark += spacing) {
       const near = mark - run.z;
       const far = near + 27;
-      const beginX = center(run.index, mark);
-      const endX = center(run.index, mark + 27);
+      const beginX = center(run.index, mark, run.secondHalf);
+      const endX = center(run.index, mark + 27, run.secondHalf);
       const corners = [project(beginX - 0.28, near, view), project(beginX + 0.28, near, view),
         project(endX + 0.28, far, view), project(endX - 0.28, far, view)];
       ctx.beginPath();
@@ -296,6 +314,70 @@
       ctx.stroke();
       ctx.restore();
     }
+  }
+
+  function drawHandoff(view) {
+    if (run.handoff > 0) {
+      const post = run.course.markers.find(item => !run.collected.has(item.id) &&
+        Math.abs(item.z - run.z) <= POST_APPROACH && Math.abs(item.x - run.x) <= POST_RADIUS);
+      if (post) {
+        const point = project(post.x, Math.max(-13, post.z - run.z), view);
+        ctx.save();
+        ctx.strokeStyle = '#fff2b0';
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.arc(point.x, point.y - 20, 16, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, run.handoff / 1.2));
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+    if (!reducedMotion.matches && run.elapsed < run.handoffFlashUntil) {
+      ctx.save();
+      ctx.strokeStyle = '#ffe49a';
+      ctx.lineWidth = 8;
+      ctx.strokeRect(4, 4, width - 8, height - 8);
+      ctx.restore();
+    }
+  }
+
+  function drawCraters(view) {
+    for (const crater of run.craters) {
+      const distance = crater.z - run.z;
+      if (distance < -18 || distance > 395) continue;
+      const point = project(crater.x, distance, view);
+      ctx.save();
+      ctx.fillStyle = '#252b33cc';
+      ctx.strokeStyle = '#dfb17a';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.ellipse(point.x, point.y, Math.max(4, crater.radius * point.scale), Math.max(2, crater.radius * point.scale * .32), 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  function drawRunwayWarnings(view) {
+    const active = run.course.attacks.find(attack => attack.kind === 'bomb' && attack.startedAt && !attack.resolved);
+    const lane = active || (run.closedLane && run.elapsed < run.closedLane.until ? run.closedLane : null);
+    if (!lane) return;
+    const middle = center(run.index, lane.z, true);
+    const inner = middle;
+    const outer = middle + lane.side * RUNWAY_HALF;
+    const near = lane.z - run.z - 36;
+    const far = lane.z - run.z + 36;
+    const points = [project(inner, near, view), project(outer, near, view),
+      project(outer, far, view), project(inner, far, view)];
+    ctx.save();
+    ctx.fillStyle = 'rgba(230, 81, 60, .4)';
+    ctx.strokeStyle = '#ffcc84';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    points.forEach((point, index) => index ? ctx.lineTo(point.x, point.y) : ctx.moveTo(point.x, point.y));
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
   }
 
   function drawObject(object, view, edgePadding = 0) {
@@ -544,13 +626,18 @@
     const view = viewPosition();
     drawBackdrop(view);
     drawGround(view);
-    if (run.index === 2) drawRunway(view);
+    if (run.index === 2) {
+      drawRunway(view);
+      if (run.secondHalf) drawRunwayWarnings(view);
+    }
     if (run.index === 1) drawPostApproach(view);
+    if (run.secondHalf && run.index === 2) drawCraters(view);
     const objects = run.course.objects;
     for (const object of objects) if (object.z >= run.z) drawObject(object, view);
     drawAttack(view);
     drawSkier(view);
     for (const object of objects) if (object.z < run.z) drawObject(object, view);
+    if (run.secondHalf && run.index === 1) drawHandoff(view);
     drawSnowfall();
   }
 
@@ -575,7 +662,9 @@
     const warning = el('missed-warning');
     const missed = state === 'run' && run.pendingReturn?.marker;
     if (missed) {
-      const message = missed.type === 'post' ? 'RELAY MESSAGE MISSED · 1 LIFE' : 'DISPATCH MISSED · 1 LIFE';
+      const message = missed.type === 'post'
+        ? (run.secondHalf ? 'RELAY MISSED · ANOTHER APPROACH' : 'RELAY MESSAGE MISSED · 1 LIFE')
+        : 'DISPATCH MISSED · 1 LIFE';
       if (warning.textContent !== message) warning.textContent = message;
     }
     warning.hidden = !missed;
@@ -583,7 +672,7 @@
 
   function updateHud() {
     updateMissedWarning();
-    el('level-name').textContent = `Level ${run.index + 1} · ${run.level.title}`;
+    el('level-name').textContent = `Level ${run.index + 1} · ${run.level.title}${run.secondHalf ? ' · After checkpoint' : ''}`;
     const progress = Math.floor(Math.min(run.z / run.course.length, 1) * 100);
     const falls = Math.max(0, run.fallLimit - run.damage);
     el('run-status').textContent = run.level.objective ? `${run.level.objective} ${run.collected.size}/${run.course.markers.length}` : 'Deliver the warning';
@@ -592,7 +681,8 @@
     el('progress').max = 100;
     const marker = run.course.markers.find(item => !run.collected.has(item.id));
     let hint = '';
-    const fork = marker && run.level.forks.find(item => marker.z > item.start && marker.z < item.end);
+    const fork = marker && (run.level.forks.find(item => marker.z > item.start && marker.z < item.end) ||
+      (run.secondHalf && run.index === 0 && run.level.forks.find(item => marker.z > item.end && marker.z - item.end <= 180)));
     const sign = fork && run.course.objects.find(item => item.type === 'sign' && item.objective && item.z >= fork.start && item.z < fork.end);
     if (sign && run.z >= sign.z - 420 && run.z <= sign.z + 40) {
       hint = sign.direction < 0 ? '← Take the left fork at the sign' : 'Take the right fork at the sign →';
@@ -600,14 +690,17 @@
       const direction = marker.x - run.x;
       const arrow = Math.abs(direction) < 1.8 ? '↑' : direction < 0 ? '←' : '→';
       hint = marker.z < run.z ? 'Back before the split'
-        : `${arrow} ${marker.type === 'post' ? 'Ski through the gold relay message' : 'Dispatch pouch ahead'}`;
+        : `${arrow} ${marker.type === 'post' ? (run.secondHalf ? 'Release arrows in the gold handoff zone' : 'Ski through the gold relay message') : 'Dispatch pouch ahead'}`;
     } else if (run.speed < 1 && !run.braking) hint = 'Hold an arrow to steer';
     else if (run.index === 2 && progress > 25 && progress < 95) {
       hint = 'Follow the trail lanterns';
     }
     const bombing = run.course.attacks.some(attack => attack.kind === 'bomb' && attack.startedAt && !attack.resolved);
     if (run.attack || bombing) {
-      hint = bombing ? 'Bomber overhead. Leave the marked area.'
+      const bomb = run.course.attacks.find(attack => attack.kind === 'bomb' && attack.startedAt && !attack.resolved);
+      hint = bombing ? (run.secondHalf && run.index === 2
+        ? (bomb.side < 0 ? 'Left lane threatened. Cross right.' : 'Right lane threatened. Cross left.')
+        : 'Bomber overhead. Leave the marked area.')
         : run.attack.locked ? 'The aim is fixed. Ski past the marked lane.'
           : 'Gunfire ahead. Steer clear of the marked lane.';
     }
@@ -640,7 +733,12 @@
       motionPhase = (motionPhase + dt * (0.85 + run.speed / 85)) % 1;
       cameraX = run.x;
       updateHud();
-      if (run.finished) finish();
+      if (run.finished && !run.secondHalf && practiceHalf !== 'first') {
+        beginSecondHalf(run);
+        cameraX = run.x;
+        clearInput();
+        updateHud();
+      } else if (run.finished) finish();
       else if (run.failed) gameOver();
     }
     draw();
