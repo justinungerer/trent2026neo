@@ -109,6 +109,7 @@ window.TrentLevels = {
     {
       "id": "siding-signals",
       "title": "Siding Signals",
+      "secondHalf": true,
       "lines": [
         "Snow hid the old switch hut almost to its windowsills.",
         "Someone had left two pennants along the safe approach.",
@@ -119,6 +120,7 @@ window.TrentLevels = {
       "id": "ride-to-the-yard",
       "title": "White Rail",
       "original": true,
+      "secondHalf": true,
       "lines": [
         "The pennants marked the way, but the yard was still far ahead.",
         "Trent climbed aboard the handcar and pushed into the snowy cutting.",
@@ -128,6 +130,7 @@ window.TrentLevels = {
     {
       "id": "the-loading-spur",
       "title": "The Loading Spur",
+      "secondHalf": true,
       "lines": [
         "Beyond the yard mouth, the rails split under the snow.",
         "A lantern marked the platform where Buddy’s freight had been unloaded.",

@@ -17,6 +17,7 @@
   var brakeBtn = document.getElementById('brake');
   var tankWarning = document.getElementById('tank-warning');
   var hintEl = document.getElementById('hint');
+  var routeInstruction = document.getElementById('route-instruction');
   var startSheet = document.getElementById('start-sheet');
   var pauseSheet = document.getElementById('pause-sheet');
   var loseSheet = document.getElementById('lose-sheet');
@@ -35,7 +36,9 @@
   var TRACK_SPACING = 146;
   var HORIZON_Y = 53;
   var CART_Y = 339;
-  var stage = new URLSearchParams(location.search).get('stage');
+  var params = new URLSearchParams(location.search);
+  var stage = params.get('stage');
+  var practiceHalf = params.get('practiceHalf');
   var siding = stage === 'siding-signals';
   var loadingSpur = stage === 'the-loading-spur';
   var middleLevel = !siding && !loadingSpur;
@@ -55,6 +58,12 @@
   var tankHelp = document.getElementById('tank-help');
   tankHelp.hidden = TANK_COUNT === 0;
   if (TANK_SHOTS === 2) tankHelp.textContent += ' Tanks fire twice.';
+  if (practiceHalf === 'second') {
+    document.getElementById('rail-goal').textContent = siding
+      ? 'Follow the numbered signals. The left bypass is slower; the other tracks require lane changes.'
+      : loadingSpur ? 'Use the braking boards and long runout to reach the loading spur.'
+        : 'Use the left shoulder while tanks fire twice, then cross when it is safe.';
+  }
   /* Half the old 0.30, so the climb to the new top takes about twice the pumps. */
   var DECAY = 0.15;
   /* Letting go of the pump can stop the car before a break in the rail. */
@@ -153,6 +162,7 @@
   trentImg.src = 'art/painted-trent-pump-rear.webp';
 
   var state = 'title';
+  var secondHalf = false;
   var pausedState = 'play';
   var distance = 0;
   var flyovers = [];
@@ -250,6 +260,25 @@
     return list;
   }
 
+  function makeContinuationObstacles() {
+    var list = [];
+    var positions = siding ? [210, 370, 540, 690, 850, 1010, 1170, 1330, 1450]
+      : loadingSpur ? [150, 300, 450, 600, 750, 900, 1040]
+      : [410, 710, 1010, 1330];
+    positions.forEach(function (x, index) {
+      list.push({ kind: index > 1 && index % 3 === 1 ? 'crate' : 'gap',
+        lane: 1 + index % (TRACK_COUNT - 1), x: x, w: 4, cleared: false });
+    });
+    return list;
+  }
+
+  function makeContinuationTanks() {
+    if (!middleLevel) return [];
+    return [240, 550, 850, 1150].map(function (x, index) {
+      return { x: x, side: index % 2 ? 1 : -1, shotsFired: 0, followUpIn: 0 };
+    });
+  }
+
   // A shared camera projects every object from track distance into the same scene.
   function project(worldDistance, lane, lateral) {
     var ahead = worldDistance - distance;
@@ -289,11 +318,23 @@
     var kmh = Math.round(Math.max(0, speed) * 3.6) + ' km/h';
     var left = Math.max(0, Math.ceil(FINISH - distance)) + ' m';
     var slipLine = slips + ' / ' + slipLimit;
+    var routeMessage;
     if (speedEl.textContent !== kmh) speedEl.textContent = kmh;
     if (distanceEl.textContent !== left) distanceEl.textContent = left;
     if (slipsEl.textContent !== slipLine) slipsEl.textContent = slipLine;
     protectionEl.hidden = !playing() || hitProtection <= 0;
     hintEl.hidden = hintDismissed || (state !== 'play' && state !== 'slip');
+    routeInstruction.hidden = !secondHalf || !playing();
+    if (secondHalf) {
+      routeMessage = siding
+        ? distance < 210 ? 'SIGNAL 1 · GAP ON MIDDLE TRACK'
+          : distance < 370 ? 'SIGNAL 2 · GAP ON RIGHT TRACK'
+            : distance < 1250 ? 'LEFT BYPASS: SLOWER · OTHER TRACKS: CHANGE LANES' : 'ALL TRACKS LEAD TO THE YARD'
+        : loadingSpur ? distance < 1100 ? 'LOADING SPUR AHEAD · WATCH FOR BRAKING BOARDS'
+          : 'BRAKING ZONE · SLOW FOR A CLEAN ARRIVAL'
+          : 'LEFT SHOULDER IS SAFE · CROSS AFTER THE SECOND SHOT';
+      if (routeInstruction.textContent !== routeMessage) routeInstruction.textContent = routeMessage;
+    }
   }
 
   function refreshTrackButtons() {
@@ -348,6 +389,7 @@
   function beginRun() {
     var keepPump = pumpHeld;
     var keepSpace = spaceHeld;
+    secondHalf = false;
     resetWorld();
     pumpHeld = keepPump;
     spaceHeld = keepSpace;
@@ -357,6 +399,7 @@
     runStart = performance.now();
     lastFrame = runStart;
     state = 'play';
+    if (practiceHalf === 'second') beginContinuation();
     startSheet.hidden = true;
     pauseSheet.hidden = true;
     loseSheet.hidden = true;
@@ -391,15 +434,45 @@
   }
 
   function restartLine() {
+    var retryCheckpoint = state === 'lose' && secondHalf;
     pumpHeld = false;
     spaceHeld = false;
-    beginRun();
-    say('Back at the start of the line.');
+    if (retryCheckpoint) {
+      beginContinuation();
+      loseSheet.hidden = true;
+      state = 'play';
+      runStart = performance.now();
+      pauseAccum = 0;
+      lastFrame = runStart;
+      say('Back at the checkpoint.');
+    } else {
+      beginRun();
+      say('Back at the start of the line.');
+    }
+  }
+
+  function beginContinuation() {
+    resetWorld();
+    secondHalf = true;
+    obstacles = makeContinuationObstacles();
+    tanks = makeContinuationTanks();
+    nextFlyover = BOMBER_COUNT;
+    pumpHeld = false;
+    spaceHeld = false;
+    speed = START_SPEED;
+    state = 'play';
+    renderHud();
+    say('Checkpoint reached. Hits restored.');
   }
 
   function win() {
     var seconds;
+    var arrivalSpeed = speed;
     if (state === 'win' || state === 'lose') return;
+    if (!secondHalf && practiceHalf !== 'first') {
+      beginContinuation();
+      return;
+    }
     seconds = Math.max(0, Math.round((performance.now() - runStart - pauseAccum) / 1000));
     state = 'win';
     distance = FINISH;
@@ -407,6 +480,10 @@
     bombs = [];
     dragging = false;
     winTimeEl.textContent = 'On the line for ' + seconds + (seconds === 1 ? ' second.' : ' seconds.');
+    if (secondHalf && loadingSpur) {
+      document.getElementById('rail-win-copy').textContent = arrivalSpeed <= 20 / 3.6
+        ? 'Clean arrival at the loading spur.' : 'The long runout brings the handcar safely into the loading spur.';
+    }
     winSheet.hidden = false;
     say('The yard mouth. ' + seconds + ' seconds.');
     if (!victorySent) {
@@ -433,6 +510,7 @@
     state = 'lose';
     if (loseTitleEl) loseTitleEl.textContent = title;
     if (loseCopyEl) loseCopyEl.textContent = copy;
+    document.getElementById('retry-lose').textContent = secondHalf ? 'Retry checkpoint' : 'Try the line again';
     loseSheet.hidden = false;
     say(status);
   }
@@ -440,7 +518,7 @@
   function failLine() {
     showLose(
       'Game over',
-      'The handcar took ' + slipLimit + ' hits and is back at the start of the line.',
+      'The handcar took ' + slipLimit + ' hits and is back at ' + (secondHalf ? 'the checkpoint.' : 'the start of the line.'),
       'Game over. The handcar took ' + slipLimit + ' hits.'
     );
   }
@@ -535,6 +613,7 @@
     if (effort > 1) effort = 1;
     if (!pumping || effort === 0) target = 0;
     else target = SPEED_FLOOR + (MAX_SPEED - SPEED_FLOOR) * effort;
+    if (secondHalf && siding && occupiedLane() === 0 && distance >= 450 && distance < 1250) target *= .7;
     rate = speed > target ? COAST * (brakeHeld ? 2 : 1) : DECAY;
     speed += (target - speed) * (1 - Math.exp(-rate * dt));
     if (speed < 0.03 && target === 0) speed = 0;
@@ -667,7 +746,7 @@
         var point = tankPoint(tank);
         if (tank.x < distance || point.y - 80 * point.scale < VIEW_H * .2) return;
       }
-      var lane = occupiedLane();
+      var lane = secondHalf && middleLevel && occupiedLane() === 0 ? 1 : occupiedLane();
       var preferred = distance + Math.max(12, speed * SHELL_TIME);
       var impactX = middleLevel ? placeTankImpact(preferred, lane) : placeGapX(preferred, .2);
       if (impactX < 0) {
@@ -1036,6 +1115,39 @@
     drawLantern(gate.x, gate.y - 90 * gate.scale);
   }
 
+  function drawContinuationBoards() {
+    if (!secondHalf) return;
+    var boards = siding
+      ? [{ x: 155, text: '1' }, { x: 315, text: '2' }, { x: 470, text: 'BYPASS' }]
+      : loadingSpur ? [{ x: 1080, text: 'BRAKE' }, { x: 1230, text: 'SLOW' }, { x: 1450, text: 'STOP' }]
+        : [{ x: 165, text: '2 SHOTS' }, { x: 475, text: '2 SHOTS' }, { x: 775, text: '2 SHOTS' }, { x: 1075, text: '2 SHOTS' }];
+    boards.forEach(function (board) {
+      if (!inView(board.x)) return;
+      var p = project(board.x, -.65);
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.scale(p.scale, p.scale);
+      ctx.fillStyle = '#33271c';
+      ctx.fillRect(-3, -95, 6, 95);
+      ctx.fillStyle = '#f6d67e';
+      if (board.text === '1' || board.text === '2') {
+        ctx.beginPath();
+        ctx.moveTo(0, -120);
+        ctx.lineTo(65, -105);
+        ctx.lineTo(0, -90);
+        ctx.closePath();
+        ctx.fill();
+      } else {
+        ctx.fillRect(-50, -120, 100, 34);
+      }
+      ctx.fillStyle = '#1c2730';
+      ctx.font = 'bold 17px system-ui';
+      ctx.textAlign = 'center';
+      ctx.fillText(board.text, board.text === '1' || board.text === '2' ? 18 : 0, -98);
+      ctx.restore();
+    });
+  }
+
   function drawLantern(x, y) {
     if (imageReady(obstacleArt.lantern)) {
       ctx.drawImage(obstacleArt.lantern, x - 9, y - 13, 18, 27);
@@ -1140,6 +1252,7 @@
     flyovers.forEach(function (jet) { drawPlaneAt(jet.x, jet.y, .68); });
     drawTracks();
     drawTrackside();
+    drawContinuationBoards();
     var visible = obstacles.filter(function (ob) { return inView(ob.x); })
       .sort(function (a, b) { return b.x - a.x; });
     visible.forEach(function (ob) { if (ob.x >= distance) drawTrackObstacle(ob); });

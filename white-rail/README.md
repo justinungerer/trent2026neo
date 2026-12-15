@@ -16,7 +16,8 @@ Open `http://localhost:8080/white-rail/`.
 
 On GitHub Pages that is the site's `/white-rail/` path, for example `https://<user>.github.io/<repo>/white-rail/`.
 
-Landscape is the intended orientation. A portrait visit shows a short "turn sideways" note with a Dismiss button.
+Landscape is the intended gameplay orientation. A portrait visit shows a
+"turn sideways" note until the device is rotated.
 
 ## Controls
 
@@ -39,7 +40,20 @@ Three rails run side by side. The car starts on the middle one. Crates, missing 
 
 Touch an obstacle and the car slips, losing speed and taking a hit. Rail gaps cost two hits in Levels 1 and 2 and one hit in Level 3. After a hit, the handcar is protected for three seconds of play. The run ends at three hits plus any quiz bonuses.
 
-Reach the open mouth of the yard to win. The distance on the HUD is meters left to that mouth. Speed is in km/h. Slips are counted out of three.
+The original yard mouth is a checkpoint. Continuing restores the full starting
+hit allowance, including the quiz bonus. A full loss in the continuation
+retries from the checkpoint; starting the minigame over starts the whole line.
+The campaign's Test mode can select either half without changing progress.
+
+- **Siding Signals:** Two numbered gap warnings lead to a slower left bypass
+  and faster tracks that require changing lanes. Either route reaches the yard.
+- **White Rail:** Tanks fire twice. Wait on the left shoulder or move clear,
+  then cross after the second shot.
+- **The Loading Spur:** Braking boards lead to a long, clear runout. A slow
+  arrival earns a clean-arrival message; arriving fast still completes the run.
+
+Reach the end of the continuation to win. The HUD shows meters remaining,
+speed in km/h and hits against the current allowance.
 
 ## Victory event
 

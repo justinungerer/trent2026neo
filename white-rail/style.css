@@ -187,6 +187,23 @@ button:focus-visible {
   background: #a33e35;
 }
 
+#route-instruction {
+  position: absolute;
+  z-index: 4;
+  top: max(67px, calc(env(safe-area-inset-top) + 60px));
+  left: 50%;
+  transform: translateX(-50%);
+  margin: 0;
+  padding: 4px 8px;
+  max-width: 70%;
+  background: rgba(12, 22, 36, .88);
+  color: #fff3cc;
+  font-size: 12px;
+  font-weight: 800;
+  text-align: center;
+  pointer-events: none;
+}
+
 #tank-warning {
   position: absolute;
   z-index: 4;
