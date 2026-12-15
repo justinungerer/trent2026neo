@@ -230,27 +230,28 @@ function tryEscape(title,copy){
  return true;
 }
 function setupContinuation(){
- worldEnd=cell?6400:dispatch?8100:9200;endWall=worldEnd-36;
- hurdles=(cell?[1550,3850,5150]:dispatch?[3700,5350,6800]:[1800,3900,5700]).map(x=>({x,half:24,clear:52}));
- crates=(cell?[720,2450,3000,4450]:dispatch?[3550,4550,5550,6550]:[1700,2900,4700,6100]).slice();
+ worldEnd=cell?6400:dispatch?8600:9200;endWall=worldEnd-36;
+ hurdles=(cell?[1550,2450,3850,5150]:dispatch?[2950,3950,5050,6150,7250]:[1800,3200,4500,5900,7400]).map(x=>({x,half:24,clear:52}));
+ crates=(cell?[720,1750,2450,3000,3650,4450,5350]:dispatch?[2750,3850,4900,5950,7050,7650]:[1700,2600,3500,4700,5600,6600,7700]).slice();
  lowCover=[...crates.map(x=>({x,half:35})),...hurdles];
- supplies=cell?[700,2200,4300]:dispatch?[3700,4900,6300]:[1600,3700,5900];
+ supplies=cell?[700,1900,3100,4300,5300]:dispatch?[2600,3850,4950,6050,7150]:[1600,2900,4100,5400,6700,7900];
  relays=[];gates=[];locks=[];terminal={x:-1000};
  packageFound=cell;exitKeyFound=true;
- guards=[];
- const rifle=x=>({x,home:x,hp:2,kind:'rifleman',dir:-1,stun:0,attack:0,cooldown:1.5,highOnly:cell});
- if(cell)guards=[rifle(1150)];
- else if(dispatch)guards=[rifle(4550),rifle(6600)];
- else guards=[rifle(3300),rifle(5900)];
+ const rifle=x=>({x,home:x,hp:2,kind:'rifleman',dir:-1,stun:0,attack:0,cooldown:1.3,highOnly:cell&&x===1150});
+ const charger=x=>({x,home:x,hp:1,kind:'charger',dir:-1,stun:0,attack:0,cooldown:1.1});
+ if(cell)guards=[rifle(1150),charger(1950),rifle(2750),charger(3550),rifle(4350),charger(5050),rifle(5450)];
+ else if(dispatch)guards=[rifle(2950),charger(3750),rifle(4450),charger(5250),rifle(5850),charger(6550),rifle(7150),charger(7650)];
+ else guards=[rifle(2150),charger(2900),rifle(3650),charger(4400),rifle(5200),charger(5950),rifle(6700),charger(7450),rifle(8200)];
  continuation={
-  time:0,progress:'CHECKPOINT',exit:dispatch?3200:185,
-  key:cell?5700:dispatch?7400:null,keyFound:false,
-  packageFound:false,orders:[false,false],bell:false,shortcut:false,
+  time:0,progress:'CHECKPOINT',exit:dispatch?2200:185,
+  key:cell?5700:dispatch?7950:null,keyFound:false,
+  packageFound:false,orders:[false,false],bell:false,shortcut:false,returnSpawned:false,
   platform:!cell&&!dispatch?{left:1100,right:6900,height:110}:null,
-  shutters:dispatch?[4000,5050,6100].map((x,i)=>({x,offset:i*.9})):[],
+  shutters:dispatch?[3400,4550,5700,6850].map((x,i)=>({x,offset:i*.9})):[],
+  parcels:(cell?[{x:1550,y:285},{x:3850,y:285},{x:5150,y:285}]:dispatch?[{x:3950,y:285},{x:5050,y:285},{x:7250,y:285}]:[{x:3100,y:265},{x:4700,y:265},{x:6100,y:265},{x:7400,y:285}]).map(p=>({...p,found:false})),
   highShot:cell
  };
- player.x=dispatch?3200:185;camera=Math.max(0,player.x-W*.32);
+ player.x=dispatch?2200:185;camera=Math.max(0,player.x-W*.32);
  elapsed=checkpointElapsed;shotsUsed=checkpointShots;
 }
 function continuationTarget(){
@@ -269,8 +270,11 @@ function continuationTarget(){
  return {x:continuation.exit,title:'Return to the depot exit',hint:'EXIT'};
 }
 function shutterPhase(shutter){
- const t=(continuation.time+shutter.offset)%6;
- return t<2.8?'open':t<4.2?'warning':'closed';
+ const cycle=dispatch&&continuation&&continuation.bell?5.2:6;
+ const openEnd=dispatch&&continuation&&continuation.bell?3.6:2.8;
+ const warnEnd=dispatch&&continuation&&continuation.bell?4.4:4.2;
+ const t=(continuation.time+shutter.offset)%cycle;
+ return t<openEnd?'open':t<warnEnd?'warning':'closed';
 }
 function updateContinuation(dt){
  continuation.time+=dt;
@@ -279,7 +283,13 @@ function updateContinuation(dt){
    continuation.packageFound=true;interact(3000,320,'#f9d487',18);
    if(window.TrentSfx)window.TrentSfx.play('paper');
   }
- }else if(!dispatch){
+ }else if(dispatch){
+  if(!continuation.bell&&Math.abs(player.x-4150)<36&&player.y>=108){
+   continuation.bell=true;interact(4150,bellY,'#8feafa',24);
+   if(window.TrentSfx)window.TrentSfx.play('bell');
+   guards.push({x:5250,home:5250,hp:1,kind:'charger',dir:-1,stun:0,attack:0,cooldown:.9});
+  }
+ }else{
   if(!continuation.orders[0]&&Math.abs(player.x-2400)<38&&player.y<60){
    continuation.orders[0]=true;interact(2400,370,'#f9d487',18);
    if(window.TrentSfx)window.TrentSfx.play('paper');
@@ -301,6 +311,19 @@ function updateContinuation(dt){
  if(continuation.key!==null&&!continuation.keyFound&&(!cell||continuation.packageFound)&&Math.abs(player.x-continuation.key)<32){
   continuation.keyFound=true;interact(continuation.key,376,'#f9d487',18);
   if(window.TrentSfx)window.TrentSfx.play('paper');
+  if(!continuation.returnSpawned&&(cell||dispatch)){
+   continuation.returnSpawned=true;
+   const xA=cell?3600:5400,xB=cell?2100:4100;
+   guards.push({x:xA,home:xA,hp:1,kind:'charger',dir:1,stun:0,attack:0,cooldown:.9},
+    {x:xB,home:xB,hp:2,kind:'rifleman',dir:1,stun:0,attack:0,cooldown:1.1});
+  }
+ }
+ if(continuation.parcels)for(const parcel of continuation.parcels){
+  if(!parcel.found&&Math.abs(player.x-parcel.x)<36&&player.y>=45){
+   parcel.found=true;if(player.hp<3)player.hp++;else addAmmo(2);
+   interact(parcel.x,parcel.y,'#f9d487',14);
+   if(window.TrentSfx)window.TrentSfx.play('life');
+  }
  }
  const ready=cell?continuation.packageFound&&continuation.keyFound:dispatch?continuation.keyFound:continuation.bell;
  continuation.progress=cell?(continuation.keyFound?'Return to EXIT':continuation.packageFound?'Package secured · find key':'CHECKPOINT · workshop')
@@ -698,8 +721,15 @@ function drawLocationSign(x,y,text){
 function drawContinuation(){
  const c=continuation;
  if(c.platform){
-  g.fillStyle='#705947';g.fillRect(c.platform.left,440-c.platform.height,c.platform.right-c.platform.left,12);
-  g.fillStyle='#f3d37e';g.font='bold 14px system-ui';g.fillText('UPPER ROUTE · DOWN TO DROP',c.platform.left+30,310);
+  for(let px=c.platform.left+60;px<c.platform.right;px+=360){
+   if(px<camera-60||px>camera+W+60)continue;
+   g.fillStyle='#3b2d24';g.fillRect(px-6,440-c.platform.height+12,12,c.platform.height-12);
+   g.fillStyle='#594437';g.fillRect(px-2,440-c.platform.height+12,4,c.platform.height-12);
+  }
+  g.fillStyle='#5c4435';g.fillRect(c.platform.left,440-c.platform.height,c.platform.right-c.platform.left,14);
+  g.fillStyle='#916c52';g.fillRect(c.platform.left,440-c.platform.height,c.platform.right-c.platform.left,5);
+  g.fillStyle='#dcebea';g.fillRect(c.platform.left,440-c.platform.height-3,c.platform.right-c.platform.left,4);
+  drawLocationSign(c.platform.left+120,305,'UPPER ROUTE · DOWN TO DROP');
   drawLocationSign(2400,300,'LOW ORDER');drawLocationSign(6500,225,'UPPER ORDER');
   if(!c.orders[0]){pickupGlow(2400,370,42);painted('order-page',2400,370,40,46)}
   if(!c.orders[1]){pickupGlow(6500,280,42);painted('order-page',6500,280,40,46)}
@@ -709,11 +739,23 @@ function drawContinuation(){
   drawLocationSign(780,260,'DUCK UNDER HIGH SHOTS');
   drawLocationSign(1550,270,'JUMP THE BOX');
   if(!c.packageFound){pickupGlow(3000,305,45);painted('gift-parcel',3000,305,46,48)}
+ }else if(dispatch){
+  drawLocationSign(4150,150,c.bell?'RETURN TIMING SET':'BELL: WIDEN SHUTTERS');
+  painted('alarm-bell',4150,bellY,64,86);
+ }
+ if(c.parcels)for(const parcel of c.parcels)if(!parcel.found){
+  pickupGlow(parcel.x,parcel.y,38);
+  if(!painted('gift-parcel',parcel.x,parcel.y,34,34)){g.fillStyle='#f7e7c2';g.fillRect(parcel.x-12,parcel.y-14,24,24);g.fillStyle='#d4534c';g.fillRect(parcel.x-12,parcel.y-4,24,5);g.fillRect(parcel.x-3,parcel.y-14,6,24)}
  }
  for(const shutter of c.shutters){
   const phase=shutterPhase(shutter);
+  g.fillStyle='#3d3a38';g.fillRect(shutter.x-13,240,26,18);
   g.fillStyle=phase==='closed'?'#9a4a4b':phase==='warning'?'#f2bd58':'#6aac8c';
-  g.fillRect(shutter.x-9,phase==='closed'?250:300,18,phase==='closed'?195:30);
+  g.fillRect(shutter.x-9,phase==='closed'?254:254,18,phase==='closed'?190:36);
+  if(phase==='closed'){
+   g.fillStyle='#2a2422';
+   for(let sy=266;sy<436;sy+=22)g.fillRect(shutter.x-8,sy,16,3);
+  }
   drawLocationSign(shutter.x,220,phase==='closed'?'CLOSED':phase==='warning'?'CLOSING':'OPEN');
   g.fillStyle='#98c8bd';g.fillRect(shutter.x-90,442,56,5);g.fillRect(shutter.x+34,442,56,5);
  }
@@ -749,8 +791,13 @@ function render(){
  if(sceneryReady&&!alternate){
   const tileWidth=H*stageScenery.naturalWidth/stageScenery.naturalHeight;
   const sourceY=stageScenery.naturalHeight*.72;
-  for(let x=Math.floor(camera/tileWidth)*tileWidth;x<camera+W+tileWidth;x+=tileWidth){
-   g.drawImage(stageScenery,0,sourceY,stageScenery.naturalWidth,stageScenery.naturalHeight-sourceY,x,386,tileWidth+1,154);
+  for(let tile=Math.floor(camera/tileWidth);tile*tileWidth<camera+W+tileWidth;tile++){
+   const mirrored=secondHalf&&Math.abs(tile)%2===1;
+   g.save();
+   g.translate(tile*tileWidth+(mirrored?tileWidth:0),0);
+   if(mirrored)g.scale(-1,1);
+   g.drawImage(stageScenery,0,sourceY,stageScenery.naturalWidth,stageScenery.naturalHeight-sourceY,0,386,tileWidth+1,154);
+   g.restore();
   }
  }else if(!sceneryReady){
  g.fillStyle='#769598';g.fillRect(0,386,worldEnd,154);g.fillStyle='#b8d2cf';g.fillRect(0,386,worldEnd,13);g.strokeStyle='#506e73';g.lineWidth=4;
