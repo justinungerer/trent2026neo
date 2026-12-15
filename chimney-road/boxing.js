@@ -41,6 +41,7 @@
     document.querySelector('.stage').appendChild(host);
     var get = function (id) { return host.querySelector('#' + id); };
     var bout = null;
+    var round = 1;
     var defensePointer = null;
     var canvas = document.getElementById('roofs');
     var reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -71,12 +72,14 @@
       get('box-start').textContent = label; get('box-sheet').hidden = false;
     }
     function start() {
+      round = 1;
       reset();host.hidden = false;document.querySelector('.move').hidden = true;document.getElementById('jump').hidden = true;document.querySelector('.hud').hidden = true;
       modal('Hitler guards the sleigh', [
         'Use the highlighted punch. Switch sides after three hits.',
         'Land three punches in a row to earn an Uppercut. It can stun the boss.',
         'When he flashes, hold Block or the indicated dodge until he swings.',
-        'Win by knocking out the boss.'
+        'Win both rounds. Each round starts with full health.',
+        'Fight practice password: fnalboss'
       ], 'Fight');
       window.dispatchEvent(new CustomEvent('trent:boss-music', { detail: true }));
       sync();
@@ -219,14 +222,25 @@
       } else {
         bout.cue = dodged ? 'Good dodge. Get ready to counter.' : 'Blocked. Get ready to counter.';
       }
-      if (!bout.hp) { bout.mode = 'lost';modal('Knocked down', 'The sleigh is still guarded. Take another shot at the full bout.', 'Fight again'); }
+      if (!bout.hp) { bout.mode = 'lost';modal('Knocked down', 'The sleigh is still guarded. Retry round ' + round + '.', 'Fight again'); }
     }
     function update(dt) {
       if (!bout) return;
       if (bout.mode === 'fight' || bout.mode === 'lost' || bout.mode === 'victory') {
         bout.hitVision = Math.max(0, bout.hitVision - dt);
       }
-      if (bout.mode === 'victory') { bout.victory -= dt;if (bout.victory <= 0) { stop();options.onWin(); }return; }
+      if (bout.mode === 'victory') {
+        bout.victory -= dt;
+        if (bout.victory <= 0) {
+          if (round === 1) {
+            round = 2;
+            reset();
+            modal('Round 2', 'Both fighters are back at full health. Finish the second round.', 'Fight round 2');
+            sync();
+          } else { stop();options.onWin(); }
+        }
+        return;
+      }
       if (bout.mode !== 'fight') return;
       bout.time += dt;bout.stamina = Math.min(100, bout.stamina + (bout.block ? 5 : 18) * dt);
       bout.dodgeTime = Math.max(0,bout.dodgeTime-dt);bout.dodgeCool = Math.max(0,bout.dodgeCool-dt);
@@ -282,7 +296,7 @@
       if (bout.stars && bout.stunCooldown > 0) uppercutLabel += ' · Stun ' + Math.ceil(bout.stunCooldown) + 's';
       get('box-stars').textContent = uppercutLabel;
       get('box-uppercut').classList.toggle('charged', bout.stars > 0);
-      get('box-clock').textContent = Math.floor(bout.time/60) + ':' + String(Math.floor(bout.time%60)).padStart(2,'0') + ' · Stamina ' + Math.round(bout.stamina);
+      get('box-clock').textContent = 'Round ' + round + ' · ' + Math.floor(bout.time/60) + ':' + String(Math.floor(bout.time%60)).padStart(2,'0') + ' · Stamina ' + Math.round(bout.stamina);
       var guard = guardedSide();
       var guardLabel = guard < 0 ? 'Left covered · Right open' : guard > 0 ? 'Right covered · Left open' : 'Both sides open';
       if (bout.phase === 'stun') guardLabel = 'Stunned · Both sides open';

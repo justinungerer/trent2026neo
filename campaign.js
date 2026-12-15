@@ -779,6 +779,10 @@ function showStart() {
       showChapterMenu(CHAPTERS.length - 1, true, true);
       return;
     }
+    if (pin === 'FNALBOSS') {
+      launchFinalFight(byId('chimney'), showStart);
+      return;
+    }
     if (pin === COMPLETION_PIN) {
       storePin(pin);
       showChapterMenu(CHAPTERS.length - 1, true);
@@ -977,7 +981,8 @@ function openMissionFrame(url, title) {
   document.getElementById('game').title = title;
   var menuButton = document.getElementById('mission-menu');
   var returnToMenu = active && active.returnToMenu;
-  menuButton.textContent = returnToMenu === showSharedChapter ? 'Chapter start' : 'Chapter menu';
+  menuButton.textContent = returnToMenu === showSharedChapter ? 'Chapter start'
+    : returnToMenu === showStart ? 'Start screen' : 'Chapter menu';
   menuButton.hidden = !returnToMenu;
   menuButton.onclick = returnToMenu || null;
   var address = new URL(url, location.href);

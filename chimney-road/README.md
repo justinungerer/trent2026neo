@@ -38,6 +38,12 @@ Missing a roof, or being knocked off by a hazard, is a fall. Trent is set back o
 
 Reaching the sleigh on the last roof wins. There is no time limit.
 
+The original finish is now a checkpoint. The Eaves continue through a new ascent; Above the Lanterns adds high and low markers that can be collected in either order. The final route continues across roofs with warned, collapsible connectors. The permanent roofs remain safe even after every connector falls.
+
+Three falls in a new section retry that section with the original quiz bonus; restarting the minigame or reloading starts over. Test mode can start either half directly.
+
+At the end of the final route, win two boxing rounds. Each round starts with full health and a loss retries only that round. Enter `fnalboss` at the start screen to practise both rounds without changing campaign progress.
+
 ## Victory event
 
 On a win the page shows a short card and dispatches a `CustomEvent` named `chimney-road:complete` on `window` once. The detail is `{ seconds }`: whole seconds on the roofs, not counting time spent paused.

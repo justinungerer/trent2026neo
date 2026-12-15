@@ -115,7 +115,7 @@ window.testPermanentRoutePhysics=()=>{
      const dx=aim-body.x-body.vx*.1;held.left=dx<-10;held.right=dx>10;
      if(!downOverlap&&!second&&!body.ground&&body.vy>-70){requestJump();second=true;}
      played+=.01;update(.01);
-     if(state==='boxing')return {reachablePermanent:reached.size,trials,goalReached:true};
+     if(state==='boxing'||secondHalf)return {reachablePermanent:reached.size,trials,goalReached:true};
      if(!body.ground||stood!==queue[q])departed=true;
      if(departed&&body.ground&&stood!==queue[q]&&PLATFORMS[stood].permanent){
       if(!reached.has(stood)){reached.add(stood);queue.push(stood);}
@@ -147,7 +147,7 @@ window.testIncomingBoxingDamage=()=>{
   {attack:'upper',dodge:1,stamina:0,loss:0}
  ];
  for(const sample of combinations){
-  beginRun();body.x=GUARD_X;body.y=PLATFORMS[GOAL].y;checkBoarding();fight.begin();
+  beginRun();if(!finalFightOnly)beginContinuation();body.x=GUARD_X;body.y=PLATFORMS[GOAL].y;checkBoarding();fight.begin();
   const bout=fight.state();
   bout.phase='tell';bout.attack=sample.attack;bout.timer=.12;
   if(sample.stamina===0)bout.stamina=0;
@@ -177,7 +177,7 @@ window.testIncomingBoxingDamage=()=>{
 };
 window.testBoxing=()=>{
  if(!escapeMode)return;
- beginRun();body.x=GUARD_X;body.y=PLATFORMS[GOAL].y;checkBoarding();
+ beginRun();if(!finalFightOnly)beginContinuation();body.x=GUARD_X;body.y=PLATFORMS[GOAL].y;checkBoarding();
  if(state!=='boxing'||fight.state().mode!=='intro')throw Error('Guard contact did not start boxing intro');
  fight.begin();let bout=fight.state(),guardHp=bout.enemy;
  const tap=(button)=>document.getElementById(button).click();
@@ -253,8 +253,19 @@ window.testBoxing=()=>{
  if(!leftHits||!rightHits||!upperHits)throw Error('Missing a successful hit type');
  const seconds=fight.state().time;
  if(fight.state().enemy!==0||seconds<80||seconds>190)throw Error('Bout balance or counters failed '+JSON.stringify({seconds,mode:fight.state().mode,hp:fight.state().hp,enemy:fight.state().enemy}));
- fight.update(1.3);if(state!=='win'||!bossBeaten)throw Error('Defeating Hitler did not win');
- beginRun();body.x=GUARD_X;body.y=PLATFORMS[GOAL].y;checkBoarding();fight.begin();
+ fight.update(1.3);
+ if(state!=='boxing'||fight.state().mode!=='intro'||fight.state().enemy!==guardHp||fight.state().hp!==fight.state().max||
+    !document.getElementById('box-clock').textContent.includes('Round 2'))throw Error('Round two did not reset both fighters');
+ fight.begin();
+ for(let i=0;i<10000&&fight.state().mode==='fight';i++)fight.update(.02);
+ if(fight.state().mode!=='lost')throw Error('Cannot lose round two');
+ fight.begin();
+ if(fight.state().enemy!==guardHp||fight.state().hp!==fight.state().max||
+    !document.getElementById('box-clock').textContent.includes('Round 2'))throw Error('Round two retry did not retain the round');
+ bout=fight.state();bout.enemy=6;bout.phase='guard';bout.timer=8;bout.guardSide=-1;
+ tap('box-punch-right');step(19);fight.update(1.3);
+ if(state!=='win'||!bossBeaten)throw Error('Defeating round two did not win');
+ beginRun();if(!finalFightOnly)beginContinuation();body.x=GUARD_X;body.y=PLATFORMS[GOAL].y;checkBoarding();fight.begin();
  for(let i=0;i<10000&&fight.state().mode==='fight';i++)fight.update(.02);
  if(fight.state().mode!=='lost')throw Error('Cannot lose boss fight');
  fight.begin();if(fight.state().enemy!==guardHp||fight.state().hp!==fight.state().max||fight.state().time!==0||fight.state().stars||fight.state().punchStreak)throw Error('Retry is not a fresh continuous bout');
@@ -354,7 +365,7 @@ window.testLanternGuide=()=>{
   update(0);
   if(!lantern.taken||sample().shown)throw Error('Lantern guide did not clear after pickup');
   body.x=SLEIGH_X;body.y=PLATFORMS[GOAL].y;checkBoarding();
-  if(state!=='win')throw Error('Lantern did not unlock takeoff');
+  if(state!=='play'||!secondHalf)throw Error('Lantern did not unlock the continuation');
   beginRun();
   if(lantern.taken||!sample().shown||labelX!==VIEW_W/2)throw Error('Retry did not restore the centered lantern guide');
   return true;

@@ -104,6 +104,23 @@ const hooks = fs.readFileSync(path.join(__dirname, 'test-chimney-expansion.cjs')
     assert.equal(await page.getByRole('button', { name: /^Continue at / }).count(), 0);
     assert.equal(await page.getByRole('button', { name: /^Replay without quiz/ }).count(), 10);
     assert.equal(await page.locator('.chapter-final-fight').count(), 0);
+    await usePassword('FnAlBoSs');
+    await page.waitForFunction(() => document.querySelector('#game').src.includes('stage=final-fight'), null, { polling: 50 });
+    assert.equal(await page.evaluate(() => active.practice && active.finalFight), true);
+    assert.equal(await page.evaluate(() => localStorage.getItem(PIN_KEY)), await page.evaluate(() => COMPLETION_PIN));
+    assert.equal(await page.locator('#mission-menu').textContent(), 'Start screen');
+    await page.frameLocator('#game').locator('#box-start').waitFor();
+    await page.frameLocator('#game').locator('#box-start').click();
+    await page.setViewportSize({width:844,height:390});
+    const passwordFight = page.frames().find(f => f.url().includes('stage=final-fight'));
+    await passwordFight.waitForFunction(() => typeof testBoxing === 'function', null, { polling: 50 });
+    await passwordFight.waitForFunction(() => menuFightState().mode === 'fight', null, { polling: 50 });
+    await passwordFight.evaluate(() => testBoxing()).catch(async error => {
+      if (!await page.locator('#pin').isVisible()) throw error;
+    });
+    await page.locator('#pin').waitFor();
+    assert.equal(await page.evaluate(() => localStorage.getItem(PIN_KEY)), await page.evaluate(() => COMPLETION_PIN));
+    await page.setViewportSize({width:390,height:844});
     await usePassword(await page.evaluate(() => TEST_PIN));
     assert.equal(await page.locator('.chapter-locked').count(), 0);
     assert.equal(await page.getByRole('button', { name: 'Final fight only · The Chimney Road', exact: true }).count(), 1);

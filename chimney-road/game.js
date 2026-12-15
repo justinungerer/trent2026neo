@@ -23,6 +23,9 @@
   var portraitEl = document.getElementById('portrait');
   var statusEl = document.getElementById('status');
   var levelParams = new URLSearchParams(location.search);
+  var practiceHalf = levelParams.get('practiceHalf');
+  var secondHalf = false;
+  var checkpointPlayed = 0;
   var stage = levelParams.get('stage') || (location.hash === '#final-fight' ? 'final-fight' : null);
   var finalFightOnly = stage === 'final-fight';
   var eaves = stage === 'the-eaves';
@@ -209,12 +212,18 @@
   var SLEIGH_X = PLATFORMS[GOAL].x + 250;
   var SLEIGH_W = 168;
   var GUARD_X = SLEIGH_X - 100;
+  var firstRoad = { width: WORLD_W, goal: GOAL, sleigh: SLEIGH_X, guard: GUARD_X,
+    platforms: PLATFORMS.length, objectives: objectives.length };
   var bossBeaten = false;
   var fight = escapeMode ? window.TrentBoxing.create({ onWin: function () { bossBeaten = true; win(); } }) : null;
   var fallingBomb = null, bombNext = 3, roofBlasts = [];
   if (escapeMode) {
     document.getElementById('roof-objective').textContent = 'Cross the bombed roofs and beat the guard at the sleigh.';
   }
+  if (practiceHalf === 'second' && !finalFightOnly) document.getElementById('roof-objective').textContent = flags
+    ? 'Collect the new high and low markers, then reach the junction.'
+    : eaves ? 'Climb and double-jump along the new ascent.'
+      : 'Cross the collapsing connectors and reach the guarded sleigh.';
   var ICE_PATCHES = eaves ? [roofStrip(8, .15, 194), roofStrip(12, .15, 190)]
     : flags ? [roofStrip(11, .12, 150), roofStrip(16, .38, 160)]
     : [roofStrip(5, .32, 135), roofStrip(17, .24, 170)];
@@ -237,6 +246,13 @@
     { roof: widestRoofSection(11), offset: 0.5, phase: 0 },
     { roof: widestRoofSection(18), offset: 0.5, phase: 1.9 }
   ];
+  var firstHazards = {
+    ice: ICE_PATCHES.slice(),
+    wind: WIND_ZONES.slice(),
+    blocks: ROOF_BLOCKS.slice(),
+    lights: SEARCHLIGHTS.slice(),
+    smoke: smokeStacks.slice()
+  };
 
   var trentVisibleBounds = [];
   var climbVisibleBounds = [];
@@ -353,6 +369,13 @@
   }
 
   function hazardRoof(kind) {
+    if (secondHalf) {
+      var s = firstRoad.platforms;
+      var offset = eaves ? { crate: 7, snowball: 4, lantern: 8, ice1: 3, ice2: 9 }[kind]
+        : flags ? { crate: 6, snowball: 3, lantern: 7, ice1: 5, ice2: 9 }[kind]
+          : { crate: 5, snowball: 4, lantern: 8, ice1: 2, ice2: 10 }[kind];
+      return PLATFORMS[s + offset] || PLATFORMS[s];
+    }
     return widestRoofSection({ crate: eaves ? 7 : flags ? 4 : LONG,
       snowball: eaves ? 9 : flags ? 5 : BALLS,
       lantern: eaves ? 13 : flags ? 10 : 14, ice1: flags ? 4 : 10, ice2: flags ? 6 : 22 }[kind]);
@@ -447,9 +470,10 @@
   }
 
   function renderHud() {
+    var displayedObjectives = flags && secondHalf ? objectives.slice(firstRoad.objectives) : objectives;
     roadEl.textContent = eaves
       ? PLATFORMS[stood].name + (objectives[0].taken ? ' · Lantern recovered' : ' · Find the lantern')
-      : objectives.length ? PLATFORMS[stood].name + ' · ' + objectives.filter(function (item) { return item.taken; }).length + '/' + objectives.length
+      : displayedObjectives.length ? PLATFORMS[stood].name + ' · ' + displayedObjectives.filter(function (item) { return item.taken; }).length + '/' + displayedObjectives.length
       : PLATFORMS[stood].name;
     fallsEl.textContent = falls + ' / 3';
     gunfireWarning.hidden = !gunfire && !hostileShots.length;
@@ -466,7 +490,7 @@
     body.climbT = 0;
     body.x = spawnX(roof);
     body.y = roof.y;
-    if (eaves && index === 0 && tutorialReachedTop && !tutorialPassed) {
+    if (eaves && !secondHalf && index === 0 && tutorialReachedTop && !tutorialPassed) {
       body.x = capX(roof) + 21;
       body.y = roof.y - roof.chimneyHeight;
     }
@@ -487,6 +511,18 @@
 
   function beginRun() {
     var retryingAfterFall = state === 'lost';
+    secondHalf = false;
+    PLATFORMS.length = firstRoad.platforms;
+    objectives.length = firstRoad.objectives;
+    WORLD_W = firstRoad.width;
+    GOAL = firstRoad.goal;
+    SLEIGH_X = firstRoad.sleigh;
+    GUARD_X = firstRoad.guard;
+    ICE_PATCHES = firstHazards.ice.slice();
+    WIND_ZONES = firstHazards.wind.slice();
+    ROOF_BLOCKS = firstHazards.blocks.slice();
+    SEARCHLIGHTS = firstHazards.lights.slice();
+    smokeStacks = firstHazards.smoke.slice();
     objectiveNoticeUntil = 0;
     objectiveNotice = '';
     objectives.forEach(function (item) { item.taken = false; });
@@ -516,11 +552,145 @@
     winSheet.hidden = true;
     loseSheet.hidden = true;
     hintEl.hidden = true;
+    hintEl.textContent = 'Hold ▲ to climb · Tap Jump twice to double-jump';
     renderHud();
     say(eaves ? 'Recover the lantern from the lower roof.' : escapeMode ? 'Spotted! Escape the bombing and reach the final sleigh.' : 'The sleigh is at the end of the road.');
+    if (practiceHalf === 'second' && !finalFightOnly) {
+      checkpointPlayed = 0;
+      beginContinuation();
+      return;
+    }
     if (finalFightOnly) {
       placeOn(GOAL); body.x = GUARD_X; checkBoarding();
     } else if (escapeMode) startGunfire({ x: body.x, y: body.y + 220, left: body.x - 110, right: body.x + 110, phase: 0, spottedCycle: -1 });
+  }
+
+  function beginContinuation() {
+    PLATFORMS.length = firstRoad.platforms;
+    objectives.length = firstRoad.objectives;
+    objectives.forEach(function (item) { item.taken = true; });
+    var base = firstRoad.width + 200;
+    var start = PLATFORMS.length;
+    var roofs = [];
+    function roof(x, y, w, name, extra) {
+      var value = { x: base + x, y: y, w: w, name: name, role: 'main',
+        permanent: true, permanentRoute: true, destroyed: false, drawDepth: 55 };
+      if (extra) Object.assign(value, extra);
+      roofs.push(value);
+      return value;
+    }
+    if (flags) {
+      roof(0, 300, 480, 'Loop entrance');
+      for (var section = 0; section < 5; section++) {
+        var x = 440 + section * 640;
+        roof(x, 300, 560, 'Lower loop ' + (section + 1), {
+          cap: section % 2 === 0 ? 'right' : 'left', chimneyHeight: 145
+        });
+        roof(x + 95, 155, 360, 'Upper loop ' + (section + 1));
+      }
+      objectives.push({ x: base + 440 + 640 + 260, y: 155 },
+        { x: base + 440 + 3 * 640 + 280, y: 300 });
+      roof(3660, 240, 520, 'Return junction', { goal: true });
+    } else if (eaves) {
+      var eavesY = [300, 120, 40, 190, 340, 470, 380, 260, 140, 250, 170, 250];
+      for (var ei = 0; ei < eavesY.length; ei++) {
+        roof(ei * 410, eavesY[ei], ei === 5 ? 390 : 330,
+          ei === 5 ? 'Lower lantern ledge' : 'Ascent roof ' + (ei + 1),
+          ei === eavesY.length - 1 ? { goal: true }
+            : ei === 0 ? { cap: 'right', chimneyHeight: 180 }
+            : ei === 5 ? { cap: 'right', chimneyHeight: 195 } : null);
+      }
+      roof(1640, 150, 250, 'Upper observation terrace', { role: 'end' });
+      roof(3280, 330, 260, 'Lower shortcut terrace', { role: 'end' });
+    } else {
+      var escY = [300, 250, 310, 230, 280, 210, 270, 210, 260, 240, 235];
+      for (var i = 0; i < escY.length; i++) {
+        var isSanctuary = i === escY.length - 2;
+        var isGoal = i === escY.length - 1;
+        roof(i * 420, escY[i], isSanctuary ? 360 : isGoal ? 420 : 330,
+          isSanctuary ? 'Pre-boss sanctuary' : 'Escape roof ' + (i + 1),
+          isGoal ? { goal: true } : isSanctuary ? { sanctuary: true }
+            : i === 2 || i === 6 ? { cap: 'right', chimneyHeight: 140 } : null);
+        if (i < 9 && i % 2 === 0) {
+          roof(i * 420 + 330, escY[i], 90, 'Weak connector', { role: 'bomb-section',
+            permanent: false, permanentRoute: false, section: true });
+        }
+        if (i === 1 || i === 5) {
+          roof(i * 420 + 180, escY[i] - 135, 290, 'High escape ledge', { role: 'end' });
+        }
+      }
+    }
+    PLATFORMS.push.apply(PLATFORMS, roofs);
+    WORLD_W = base + (flags ? 4300 : eaves ? 5050 : 4800);
+    GOAL = PLATFORMS.findIndex(function (item, index) { return index >= start && item.goal; });
+    SLEIGH_X = PLATFORMS[GOAL].x + 210;
+    GUARD_X = SLEIGH_X - 110;
+    var permRoofs = PLATFORMS.map(function (r, idx) { return { r: r, idx: idx }; })
+      .filter(function (entry) { return entry.idx >= start && entry.r.permanent && !entry.r.goal && !entry.r.sanctuary; });
+    ICE_PATCHES = [];
+    WIND_ZONES = [];
+    ROOF_BLOCKS = [];
+    SEARCHLIGHTS = [];
+    smokeStacks = [];
+    if (flags) {
+      ICE_PATCHES.push(roofStrip(start + 1, .2, 160), roofStrip(start + 5, .25, 160), roofStrip(start + 8, .2, 150));
+      WIND_ZONES.push(roofStrip(start + 2, .2, 160, 0), roofStrip(start + 4, .2, 160, 1.3), roofStrip(start + 7, .2, 170, .7));
+      ROOF_BLOCKS.push(
+        { x: PLATFORMS[start + 3].x + 220, y: PLATFORMS[start + 3].y - 30, w: 38, h: 30, bottom: PLATFORMS[start + 3].y, roof: start + 3 },
+        { x: PLATFORMS[start + 9].x + 200, y: PLATFORMS[start + 9].y - 32, w: 38, h: 32, bottom: PLATFORMS[start + 9].y, roof: start + 9 }
+      );
+      smokeStacks.push({ roof: start + 5, offset: .65, phase: .5 }, { roof: start + 9, offset: .35, phase: 2.1 });
+      [start + 2, start + 7].forEach(function (idx, sIdx) {
+        var r = PLATFORMS[idx];
+        SEARCHLIGHTS.push({ left: r.x, right: r.x + r.w, x: r.x + r.w * .5, y: r.y + 210, top: r.y - 260, labelY: r.y - 78, phase: sIdx * 1.9, spottedCycle: -1 });
+      });
+    } else if (eaves) {
+      ICE_PATCHES.push(roofStrip(start + 4, .22, 140), roofStrip(start + 5, .3, 150), roofStrip(start + 9, .2, 145));
+      WIND_ZONES.push(roofStrip(start + 2, .18, 150, 0), roofStrip(start + 8, .2, 155, 1.2));
+      ROOF_BLOCKS.push(
+        { x: PLATFORMS[start + 3].x + 160, y: PLATFORMS[start + 3].y - 30, w: 34, h: 30, bottom: PLATFORMS[start + 3].y, roof: start + 3 },
+        { x: PLATFORMS[start + 7].x + 170, y: PLATFORMS[start + 7].y - 32, w: 36, h: 32, bottom: PLATFORMS[start + 7].y, roof: start + 7 },
+        { x: PLATFORMS[start + 10].x + 155, y: PLATFORMS[start + 10].y - 28, w: 34, h: 28, bottom: PLATFORMS[start + 10].y, roof: start + 10 }
+      );
+      smokeStacks.push({ roof: start + 4, offset: .6, phase: .4 }, { roof: start + 9, offset: .5, phase: 1.8 });
+      [start + 6, start + 10].forEach(function (idx, sIdx) {
+        var r = PLATFORMS[idx];
+        SEARCHLIGHTS.push({ left: r.x, right: r.x + r.w, x: r.x + r.w * .5, y: r.y + 220, top: r.y - 280, labelY: r.y - 78, phase: sIdx * 1.7, spottedCycle: -1 });
+      });
+    } else {
+      permRoofs.forEach(function (entry, idx) {
+        if (idx === 1 || idx === 5) ICE_PATCHES.push(roofStrip(entry.idx, .24, 130));
+        if (idx === 3 || idx === 7) WIND_ZONES.push(roofStrip(entry.idx, .22, 140, idx * .6));
+        if (idx === 2 || idx === 4 || idx === 8) {
+          ROOF_BLOCKS.push({ x: entry.r.x + entry.r.w * .55, y: entry.r.y - 30, w: 36, h: 30, bottom: entry.r.y, roof: entry.idx });
+        }
+        if (idx === 4 || idx === 7) smokeStacks.push({ roof: entry.idx, offset: .45, phase: idx });
+        if (idx === 2 || idx === 5 || idx === 8) {
+          SEARCHLIGHTS.push({ left: entry.r.x, right: entry.r.x + entry.r.w, x: entry.r.x + entry.r.w * .5,
+            y: entry.r.y + 210, top: entry.r.y - 280, labelY: entry.r.y - 78, phase: idx * 1.5, spottedCycle: -1 });
+        }
+      });
+    }
+    secondHalf = true;
+    played = checkpointPlayed;
+    falls = 0;
+    shotSerial = 0;
+    fallingBomb = null; roofBlasts = []; bombNext = played + 3;
+    gunfire = null; hostileShots = [];
+    bossBeaten = false;
+    if (fight) fight.stop();
+    held.left = held.right = held.climb = false;
+    boardingSheet.hidden = boardingHint.hidden = true;
+    startSheet.hidden = pauseSheet.hidden = winSheet.hidden = loseSheet.hidden = true;
+    cp = start;
+    placeOn(start, FALL_INVINCIBILITY);
+    state = 'play';
+    hintEl.hidden = false;
+    hintEl.textContent = flags ? 'Collect a new marker on each tier; hazards swap halfway across.'
+      : eaves ? 'Climb the tower, descend to the lower ledge, and climb back to the sleigh.'
+        : 'Weak connectors can collapse. Use the sanctuary roof before facing the sleigh guard.';
+    renderHud();
+    say(hintEl.textContent);
   }
 
   function openPause() {
@@ -542,6 +712,10 @@
 
   function giveUp() {
     if (state !== 'pause') return;
+    if (secondHalf && levelParams.has('sequence') && levelParams.has('runId')) {
+      beginContinuation();
+      return;
+    }
     state = 'title';
     pauseSheet.hidden = true;
     startSheet.hidden = false;
@@ -551,6 +725,11 @@
   function win() {
     var seconds;
     if (state === 'win') return;
+    if (!secondHalf && !finalFightOnly && practiceHalf !== 'first') {
+      checkpointPlayed = played;
+      beginContinuation();
+      return;
+    }
     seconds = Math.max(0, Math.round(played));
     state = 'win';
     winTimeEl.textContent = 'Across in ' + seconds + ' seconds.';
@@ -582,6 +761,10 @@
     if (window.TrentSfx) window.TrentSfx.play('snow');
     if (!reduceMotion()) shake = 8;
     if (falls >= 3) {
+      if (secondHalf && !levelParams.has('sequence')) {
+        beginContinuation();
+        return;
+      }
       if (levelParams.has('sequence')) {
         state = 'lost';
         loseSheet.hidden = false;
@@ -604,7 +787,10 @@
     renderHud();
   }
 
-  document.getElementById('retry-lose').addEventListener('click', beginRun);
+  document.getElementById('retry-lose').addEventListener('click', function () {
+    if (secondHalf) beginContinuation();
+    else beginRun();
+  });
   document.getElementById('close-boarding').addEventListener('click', function () {
     if (state !== 'boarding') return;
     state = 'play';
@@ -617,6 +803,11 @@
     var roof = PLATFORMS[GOAL];
     if (escapeMode && !bossBeaten) {
       if (body.x >= GUARD_X - 42 && body.y >= roof.y - 178 && body.y <= roof.y + 25) {
+        if (!secondHalf && !finalFightOnly) {
+          if (practiceHalf === 'first') win();
+          else { checkpointPlayed = played; beginContinuation(); }
+          return;
+        }
         state = 'boxing'; gunfire = null; hostileShots = []; fallingBomb = null;
         held.left = held.right = held.climb = false; fight.start();
       }
@@ -909,7 +1100,7 @@
     if (fallingBomb) {
       var target = fallingBomb, x = target.x - camX, y = target.y - camY;
       var left = Math.max(0, target.due - played), progress = 1 - left / 2.2;
-      ctx.strokeStyle = '#ff4c35';ctx.lineWidth = 4;ctx.beginPath();ctx.ellipse(x, y - 5, 77, 15, 0, 0, Math.PI * 2);ctx.stroke();
+      ctx.strokeStyle = '#ff4c35';ctx.lineWidth = 4;ctx.beginPath();ctx.ellipse(x, y - 5, secondHalf ? target.roof.w / 2 : 77, 15, 0, 0, Math.PI * 2);ctx.stroke();
       ctx.fillStyle = '#ffe0ab';ctx.font = 'bold 18px system-ui';ctx.textAlign = 'center';ctx.fillText('BOMB ' + left.toFixed(1) + 's', x, y - 35);
       var by = target.startY + (target.y - target.startY) * progress;
       if (imageReady(bombImg)) ctx.drawImage(bombImg, x - 22, by - camY - 50, 44, 64);
@@ -1068,7 +1259,7 @@
         body.vx = body.x < box.x ? Math.min(body.vx, 0) : Math.max(body.vx, 0);
       }
     }
-    if (eaves && !tutorialPassed && tutorialReachedTop) {
+    if (eaves && !secondHalf && !tutorialPassed && tutorialReachedTop) {
       var tutorialTop = PLATFORMS[0].y - PLATFORMS[0].chimneyHeight;
       if (body.ground && stood === 1 && Math.abs(body.y - PLATFORMS[1].y) < 1) {
         tutorialPassed = true; tutorialAttempt = false; tutorialDoubleJumpHint = false;
@@ -1113,10 +1304,16 @@
       }
     }
     if (state === 'play') {
-      var spottingLight = SEARCHLIGHTS.find(inSearchlight);
-      if (spottingLight) startGunfire(spottingLight);
-      updateGunfire(dt);
-      if (state === 'play') updateBombing(dt);
+      var onSanctuary = secondHalf && escapeMode && PLATFORMS[stood] && (PLATFORMS[stood].sanctuary || PLATFORMS[stood].goal);
+      if (onSanctuary) {
+        gunfire = null;
+        fallingBomb = null;
+      } else {
+        var spottingLight = SEARCHLIGHTS.find(inSearchlight);
+        if (spottingLight) startGunfire(spottingLight);
+        updateGunfire(dt);
+        if (state === 'play') updateBombing(dt);
+      }
     }
     if (escapeMode && state === 'play' && body.ground) {
       PLATFORMS.forEach(function (roof, index) { if (roof.permanent && Math.abs(body.y - roof.y) < 1 && body.x >= roof.x + 10 && body.x <= roof.x + roof.w - 10) cp = index; });
@@ -1135,12 +1332,12 @@
   }
 
   function firstIcicle() {
-    if (eaves) return icicleAt(1470, PLATFORMS[4].y, 0);
+    if (eaves && !secondHalf) return icicleAt(1470, PLATFORMS[4].y, 0);
     var roof = hazardRoof('ice1'); if (roof.destroyed) return {x:-1000,hang:-1000,tip:-1000,roofY:-1000,mode:'down'}; return icicleAt(roof.x + roof.w * .45, roof.y, 0);
   }
 
   function secondIcicle() {
-    if (eaves) return icicleAt(2300, PLATFORMS[6].y, 1.3);
+    if (eaves && !secondHalf) return icicleAt(2300, PLATFORMS[6].y, 1.3);
     var roof = hazardRoof('ice2'); if (roof.destroyed) return {x:-1000,hang:-1000,tip:-1000,roofY:-1000,mode:'down'}; return icicleAt(roof.x + roof.w * .55, roof.y, 1.3);
   }
 
@@ -1213,6 +1410,16 @@
       dh = Math.min(roof.drawDepth, roof.w * roofImg.naturalHeight / roofImg.naturalWidth);
       ctx.drawImage(roofImg, roof.x - camX, roof.y - camY, roof.w, dh);
       if (roof.permanentRoute) { ctx.fillStyle = '#eac976'; ctx.fillRect(roof.x - camX + 8, roof.y - camY + Math.min(16, dh * .55), roof.w - 16, Math.min(4, dh * .35)); }
+      else if (secondHalf && !roof.permanent) {
+        ctx.fillStyle = '#e06246';
+        ctx.fillRect(roof.x - camX + 4, roof.y - camY + 3, roof.w - 8, 5);
+      }
+      if (secondHalf && roof.sanctuary) {
+        ctx.fillStyle = 'rgba(130, 232, 185, .85)';
+        ctx.font = 'bold 13px system-ui';
+        ctx.textAlign = 'center';
+        ctx.fillText('SAFE APPROACH', roof.x + roof.w / 2 - camX, roof.y - camY - 14);
+      }
     }
   }
 
@@ -1458,7 +1665,7 @@
     var remaining = objectives.filter(function (item) { return !item.taken; });
     remaining.forEach(function (item, index) {
       var x = VIEW_W / 2 + (index - (remaining.length - 1) / 2) * 124;
-      var label = eaves ? 'LANTERN' : 'FLAG ' + (objectives.indexOf(item) + 1);
+      var label = eaves ? 'LANTERN' : 'FLAG ' + (objectives.indexOf(item) + 1 - (secondHalf ? firstRoad.objectives : 0));
       drawObjectiveArrow(item, label, x);
     });
   }
@@ -1567,7 +1774,7 @@
     drawPuffs();
     drawWind();
     drawSleigh();
-    if (escapeMode && !bossBeaten) fight.drawGuard(ctx, GUARD_X - camX, PLATFORMS[GOAL].y - camY, 178);
+    if (escapeMode && !bossBeaten && (secondHalf || finalFightOnly)) fight.drawGuard(ctx, GUARD_X - camX, PLATFORMS[GOAL].y - camY, 178);
     drawBombing();
     objectives.forEach(function (item) {
       if (item.taken) return;

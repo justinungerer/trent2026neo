@@ -342,6 +342,7 @@ window.TrentLevels = {
     {
       "id": "the-eaves",
       "title": "The Eaves",
+      "secondHalf": true,
       "lines": [
         "A lantern slipped from the sleigh and bounced off the gutter.",
         "It came to rest on a ledge well below the roofline.",
@@ -351,6 +352,7 @@ window.TrentLevels = {
     {
       "id": "above-the-lanterns",
       "title": "Above the Lanterns",
+      "secondHalf": true,
       "lines": [
         "Two flags marked a passage between the roofs.",
         "One flew above the bell tower. The other hung far below the ridge.",
@@ -360,6 +362,7 @@ window.TrentLevels = {
     {
       "id": "road-to-the-sleigh",
       "title": "The Chimney Road",
+      "secondHalf": true,
       "original": true,
       "lines": [
         "The lantern was recovered and the roof flags marked the way onward.",
