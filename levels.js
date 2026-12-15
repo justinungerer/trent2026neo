@@ -279,6 +279,7 @@ window.TrentLevels = {
     {
       "id": "the-cell-passage",
       "title": "The Cell Passage",
+      "secondHalf": true,
       "lines": [
         "Trent reached a barred window as the lights swept past.",
         "Santa closed his hand around the brass key.",
@@ -288,6 +289,7 @@ window.TrentLevels = {
     {
       "id": "hold-the-gate",
       "title": "Hold the Gate",
+      "secondHalf": true,
       "lines": [
         "One by one, lamps came on around the gatehouse.",
         "The guards were coming from both ends of the yard.",
@@ -297,6 +299,7 @@ window.TrentLevels = {
     {
       "id": "escape-the-camp",
       "title": "The Holding Camp",
+      "secondHalf": true,
       "original": true,
       "lines": [
         "The gatehouse lamps faded behind Santa as he entered the yard.",

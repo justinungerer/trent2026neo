@@ -42,6 +42,14 @@ Two mugs of cocoa sit along the lane. Each gives 1 hit point back, and neither r
 
 Santa cannot pass a group until that group has vanished. When the yard is clear he walks through the wreath gate. There is no time limit. If his hit points run out he sits, and the walk starts over. That sit-down does not open the gate.
 
+Each level continues beyond its original finish. At that checkpoint Santa starts the new section with full health, including any quiz bonus, and full stamina. Losing there retries the new section; restarting the minigame or reloading starts the whole level again.
+
+- In the cell passage, the key remains safe while Santa fights through a new return route. Entrance markers precede guards.
+- At the gate, marked groups arrive in sections with a breather between them. The final enforcer fights alone.
+- In the yard, searchlights sweep across the upper and lower lanes. Lit areas slow Santa unless he is near a crate. The two bosses' attack warnings are staggered; step between lanes to dodge.
+
+Test mode can start either half directly.
+
 ## Victory event
 
 On a win the page shows a short card and dispatches a `CustomEvent` named `holding-camp:complete` on `window` once. The detail is `{ seconds }`: whole seconds on the walk, not counting time spent paused.

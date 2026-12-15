@@ -26,6 +26,10 @@
   var CAMERA_MARGIN = VIEW_W / 3;
   var VIEW_H = 592;
   var stage = new URLSearchParams(location.search).get('stage');
+  var params = new URLSearchParams(location.search);
+  var practiceHalf = params.get('practiceHalf');
+  var secondHalf = false;
+  var checkpointPlayed = 0;
   var cellPassage = stage === 'the-cell-passage';
   var gateFight = stage === 'hold-the-gate';
   var keyTaken = false;
@@ -208,6 +212,62 @@
     ? 'Beat the Key Warden at the far right. Take his key back to the exit halfway along the passage.'
     : gateFight ? 'Clear each section of guards. Beat the Yard Enforcer at the gate.'
     : 'Clear the yard, then beat the Key Warden and Yard Enforcer together.';
+  if (practiceHalf === 'second') document.getElementById('camp-goal').textContent = cellPassage
+    ? 'Keep the key and fight through the return passage.'
+    : gateFight ? 'Clear marked groups, then face the enforcer alone.'
+      : 'Use cover in the searchlit yards, then face both bosses.';
+
+  var firstHalf = { walk: WALK, gate: GATE_X, exit: EXIT_X, world: WORLD_R,
+    obstacles: obstacles, waves: WAVE_PLAN, picks: PICK_PLAN };
+
+  function restoreFirstHalf() {
+    WALK = firstHalf.walk;
+    GATE_X = firstHalf.gate;
+    EXIT_X = firstHalf.exit;
+    WORLD_R = firstHalf.world;
+    obstacles = firstHalf.obstacles;
+    WAVE_PLAN = firstHalf.waves;
+    PICK_PLAN = firstHalf.picks;
+  }
+
+  function continuationPlan() {
+    if (cellPassage) return [
+      { at: .08, foes: [{ k: 'light', side: 'left' }, { k: 'mid', side: 'right' }] },
+      { at: .25, foes: [{ k: 'light', side: 'right' }, { k: 'light', side: 'right' }] },
+      { at: .39, foes: [{ k: 'heavy', side: 'left' }, { k: 'light', side: 'right' }] },
+      { at: .49, foes: [{ k: 'mid', side: 'left' }, { k: 'light', side: 'left' }] },
+      { at: .63, foes: [{ k: 'mid', side: 'right' }, { k: 'light', side: 'left' }, { k: 'light', side: 'right' }] },
+      { at: .73, foes: [{ k: 'light', side: 'left' }, { k: 'heavy', side: 'right' }] },
+      { at: .83, foes: [{ k: 'heavy', side: 'right' }, { k: 'mid', side: 'left' }] }
+    ];
+    if (gateFight) {
+      var groups = [];
+      var formations = [
+        ['light', 'light', 'mid', 'light', 'mid', 'light', 'light'],
+        ['mid', 'light', 'light', 'heavy', 'light', 'mid', 'light'],
+        ['heavy', 'light', 'mid', 'light', 'mid', 'light', 'heavy']
+      ];
+      for (var section = 0; section < 3; section++) {
+        for (var group = 0; group < 3; group++) {
+          var side = (section + group) % 2 ? 'right' : 'left';
+          groups.push({ at: .08 + section * .27 + group * .025, restAfter: group === 2,
+            foes: formations[section].map(function (kind) { return { k: kind, side: side }; }) });
+        }
+      }
+      groups.push({ at: .91, foes: [{ k: 'enforcer', side: 'right' }] });
+      return groups;
+    }
+    return [
+      { at: .08, foes: [{ k: 'light', side: 'right' }, { k: 'mid', side: 'left' }] },
+      { at: .22, foes: [{ k: 'light', side: 'left' }, { k: 'heavy', side: 'right' }] },
+      { at: .37, foes: [{ k: 'mid', side: 'right' }, { k: 'light', side: 'right' }] },
+      { at: .44, foes: [{ k: 'light', side: 'left' }, { k: 'mid', side: 'left' }] },
+      { at: .52, foes: [{ k: 'heavy', side: 'left' }, { k: 'mid', side: 'right' }] },
+      { at: .68, foes: [{ k: 'light', side: 'left' }, { k: 'mid', side: 'right' }, { k: 'light', side: 'right' }] },
+      { at: .80, foes: [{ k: 'heavy', side: 'right' }, { k: 'light', side: 'left' }] },
+      { at: .92, together: true, foes: [{ k: 'warden', side: 'left' }, { k: 'enforcer', side: 'right' }] }
+    ];
+  }
 
   var yardImg = new Image();
   var gateImg = new Image();
@@ -255,6 +315,7 @@
   var lastFrame = 0;
   var shake = 0;
   var cam = 0;
+  var nextSectionAt = 0;
   var held = { left: false, right: false, up: false, down: false };
   var santa;
   var foes;
@@ -322,7 +383,7 @@
       for (j = 0; j < src.foes.length; j++) {
         foesPlan.push({ k: src.foes[j].k, side: src.foes[j].side });
       }
-      out.push({ at: src.at, foes: foesPlan, spawned: false, returnSpawned: false, members: [], pending: [], extraGroup: !!src.extraGroup, together: !!src.together, batches: src.batches || 1, sent: 0, nextAt: 0 });
+      out.push({ at: src.at, foes: foesPlan, spawned: false, returnSpawned: false, members: [], pending: [], extraGroup: !!src.extraGroup, together: !!src.together, batches: src.batches || 1, sent: 0, nextAt: 0, restAfter: !!src.restAfter, restHandled: false, signalAt: 0 });
     }
     return out;
   }
@@ -435,7 +496,7 @@
   }
 
   function frontX() {
-    if (cellPassage) return GATE_X + 40;
+    if (cellPassage && !secondHalf) return GATE_X + 40;
     for (var i = 0; i < waves.length; i++) {
       if (!waveClear(waves[i])) return Math.min(GATE_X, START_X + waves[i].at * WALK + VIEW_W * 0.55);
     }
@@ -445,7 +506,7 @@
   function updateAreaWarning(forward, dt) {
     if (!forward && !santa.areaWarning) return;
     var limit = frontX();
-    var locked = cellPassage ? !keyTaken && !waveClear(waves[waves.length - 1]) : limit <= GATE_X;
+    var locked = cellPassage && !secondHalf ? !keyTaken && !waveClear(waves[waves.length - 1]) : limit <= GATE_X;
     if (!locked || santa.x < limit - 1) {
       santa.areaWarning = 0;
       return;
@@ -469,7 +530,7 @@
   function renderHud() {
     var left = living();
     if (state === 'win') gateEl.textContent = 'Open';
-    else if (cellPassage) gateEl.textContent = exitLabel();
+    else if (cellPassage && !secondHalf) gateEl.textContent = exitLabel();
     else if (allClear()) gateEl.textContent = 'The gate';
     else if (left === 1) gateEl.textContent = '1 guard';
     else if (left === 0) {
@@ -490,6 +551,15 @@
   }
 
   function beginRun() {
+    if (practiceHalf === 'second') {
+      checkpointPlayed = 0;
+      victorySent = false;
+      beginContinuation();
+      return;
+    }
+    secondHalf = false;
+    restoreFirstHalf();
+    hintEl.textContent = 'Drag the left joystick to move. Punch is fast. Upper hits harder.';
     resetMoveStick();
     keyTaken = false;
     santa = freshSanta();
@@ -511,6 +581,40 @@
       : 'Santa has ' + MAX_HP + ' hit points. The wreath gate is down the yard.');
   }
 
+  function beginContinuation() {
+    secondHalf = true;
+    WALK = cellPassage ? 10000 : gateFight ? 5400 : 9000;
+    GATE_X = START_X + WALK;
+    EXIT_X = GATE_X;
+    WORLD_R = GATE_X + 240;
+    obstacles = [[.18, .32], [.34, .72], [.51, .28], [.68, .68], [.82, .34]].map(function (slot) {
+      return { x: START_X + WALK * slot[0], y: BAND_TOP + BAND_H * slot[1] };
+    });
+    WAVE_PLAN = continuationPlan();
+    PICK_PLAN = [{ at: .22, y: .62 }, { at: .53, y: .38 }, { at: .78, y: .73 }];
+    keyTaken = cellPassage;
+    santa = freshSanta();
+    foes = [];
+    waves = makeWaves();
+    picks = makePicks();
+    nextSectionAt = 0;
+    played = checkpointPlayed;
+    shake = 0;
+    cam = initialCamera();
+    resetMoveStick();
+    held.left = held.right = held.up = held.down = false;
+    state = 'play';
+    startSheet.hidden = pauseSheet.hidden = winSheet.hidden = loseSheet.hidden = true;
+    hintEl.hidden = false;
+    hintEl.textContent = cellPassage ? 'The key is safe. Watch for marked entrances.'
+      : gateFight ? 'Watch marked entrances. Take a breather between sections.'
+        : 'Searchlights slow you. Use the crates for cover and dodge up or down.';
+    renderHud();
+    say(cellPassage ? 'Checkpoint: the key is safe. Fight through the return passage.'
+      : gateFight ? 'Checkpoint: clear each marked group, then face the enforcer alone.'
+        : 'Checkpoint: use cover and cross the searchlit yards to the two bosses.');
+  }
+
   function openPause() {
     if (state !== 'play') return;
     state = 'pause';
@@ -527,6 +631,10 @@
 
   function giveUp() {
     if (state !== 'pause') return;
+    if (secondHalf && params.has('sequence') && params.has('runId')) {
+      beginContinuation();
+      return;
+    }
     state = 'title';
     pauseSheet.hidden = true;
     startSheet.hidden = false;
@@ -543,6 +651,11 @@
   function win() {
     var seconds;
     if (state === 'win') return;
+    if (!secondHalf && practiceHalf !== 'first') {
+      checkpointPlayed = played;
+      beginContinuation();
+      return;
+    }
     seconds = Math.max(0, Math.round(played));
     state = 'win';
     winTimeEl.textContent = 'Out in ' + seconds + ' seconds.';
@@ -719,7 +832,7 @@
     wave.sent++;
     wave.nextAt = played + 5;
     for (var i = 0; i < wave.foes.length; i++) {
-      if (!wave.together && (yardPassage || gateFight)) wave.pending.push({ index: i, at: played + i * .45 });
+      if (!wave.together && (yardPassage || gateFight || secondHalf)) wave.pending.push({ index: i, at: played + i * (secondHalf && gateFight ? 1.25 : .45) });
       else spawnFoe(wave, i);
     }
     // The gatehouse gets a second, individually timed group.
@@ -781,7 +894,7 @@
   }
 
   function considerSpawns() {
-    if (cellPassage && keyTaken) {
+    if (cellPassage && keyTaken && !secondHalf) {
       spawnReturningGuards();
       return;
     }
@@ -791,14 +904,30 @@
     for (i = 0; i < waves.length; i++) {
       wave = waves[i];
       releaseEntrants(wave);
-      if (waveClear(wave)) continue;
+      if (waveClear(wave)) {
+        if (secondHalf && wave.restAfter && !wave.restHandled) {
+          wave.restHandled = true;
+          nextSectionAt = played + 2;
+          say('Section clear. Take a breather.');
+        }
+        continue;
+      }
       line = wave.at * WALK;
       if ((!wave.spawned && (santa.x - START_X) * OUTBOUND >= line - 6) ||
           (wave.spawned && wave.sent < wave.batches && played >= wave.nextAt)) {
         if (yardPassage && i === waves.length - 1 && !waves.slice(0, i).every(waveClear)) return;
+        if (secondHalf && !wave.spawned) {
+          if (played < nextSectionAt) return;
+          if (!wave.signalAt) {
+            wave.signalAt = played + 1.2;
+            say('Incoming guards: watch the marked entrance.');
+            sfx('paper');
+          }
+          if (played < wave.signalAt) return;
+        }
         spawnWave(wave);
       }
-      if (gateFight) return;
+      if (gateFight || secondHalf) return;
     }
   }
 
@@ -871,12 +1000,19 @@
       return;
     }
     if (Math.abs(dx) < kind.reach * 0.88 && Math.abs(dy) < 45 && e.cool <= 0) {
+      if (secondHalf && yardPassage && kind.boss && foes.some(function (other) {
+        return other !== e && KIND[other.kind].boss && (other.state === 'wind' || other.state === 'swing');
+      })) return;
       e.state = 'wind';
       e.anim = !e.attacked || Math.random() < kind.jab ? 'punch' : 'upper';
       e.attacked = true;
       e.t = kind.wind + (e.anim === 'upper' ? 0.2 : 0);
       e.aimY = santa.y;
       e.animT = 0;
+      if (secondHalf && yardPassage && kind.boss) {
+        sfx('knock');
+        say(kind.boss + ' is attacking. Move up or down.');
+      }
       return;
     }
     dist = Math.sqrt(dx * dx + dy * dy) || 1;
@@ -917,7 +1053,7 @@
   }
 
   function updatePickups() {
-    if (cellPassage && !keyTaken && waveClear(waves[waves.length - 1]) && Math.abs(cellKey.x - santa.x) < 48 &&
+    if (cellPassage && !secondHalf && !keyTaken && waveClear(waves[waves.length - 1]) && Math.abs(cellKey.x - santa.x) < 48 &&
         Math.abs(cellKey.y - santa.y) < 46) {
       keyTaken = true;
       if (window.TrentSfx) window.TrentSfx.play('paper');
@@ -1008,7 +1144,8 @@
       my /= length;
       if (mx < 0) santa.face = -1;
       if (mx > 0) santa.face = 1;
-      moveSanta(mx * 360 * dt, my * 230 * dt);
+      var pace = inSearchlight() ? .55 : 1;
+      moveSanta(mx * 360 * dt * pace, my * 230 * dt * pace);
       moving = mx !== 0 || my !== 0;
       if (santa.anim !== (moving ? 'walk' : 'idle')) {
         santa.anim = moving ? 'walk' : 'idle';
@@ -1032,7 +1169,7 @@
     }
     updatePickups();
     updateAreaWarning(mx > 0, dt);
-    if (cellPassage) {
+    if (cellPassage && !secondHalf) {
       if (keyTaken && Math.abs(santa.x - EXIT_X) < 58 && Math.abs(santa.y - EXIT_Y) < 62) win();
     } else if (allClear() && santa.x >= GATE_X - 18) win();
   }
@@ -1105,7 +1242,7 @@
   }
 
   function drawGate() {
-    if (cellPassage) {
+    if (cellPassage && !secondHalf) {
       var doorX = EXIT_X - cam;
       var label = exitLabel();
       if (imageReady(gateImg)) {
@@ -1209,6 +1346,7 @@
       dpr * view.oy
     );
     drawYard();
+    drawSearchlights();
     drawGate();
     obstacles.forEach(function (crate) {
       if (Math.abs(crate.x - cam - VIEW_W / 2) < VIEW_W / 2 + 80) {
@@ -1273,8 +1411,78 @@
       );
     }
     if (!reduceMotion()) drawSnow();
+    if (secondHalf) drawEntranceWarnings();
+    if (secondHalf && yardPassage) drawBossWarning();
     if (state === 'play' && santa.areaWarning > 0) drawSantaNotice('Clear the area to move on');
     else if (santa.staminaWarning > 0) drawSantaNotice('Out of stamina');
+    else if (state === 'play' && inSearchlight()) drawSantaNotice('Searchlight: move to cover');
+  }
+
+  function searchlights() {
+    if (!secondHalf || !yardPassage) return [];
+    return [.19, .48, .74].map(function (at, index) {
+      return { x: START_X + WALK * at, y: BAND_TOP + BAND_H * (.5 + .31 * Math.sin(played * .65 + index * 2)) };
+    });
+  }
+
+  function inSearchlight() {
+    if (!santa || !secondHalf || !yardPassage) return false;
+    var covered = obstacles.some(function (crate) {
+      return Math.abs(santa.x - crate.x) < 150 && Math.abs(santa.y - crate.y) < 90;
+    });
+    return !covered && searchlights().some(function (light) {
+      return Math.abs(santa.x - light.x) < 145 && Math.abs(santa.y - light.y) < 75;
+    });
+  }
+
+  function drawSearchlights() {
+    searchlights().forEach(function (light) {
+      ctx.save();
+      ctx.fillStyle = 'rgba(255, 232, 151, .35)';
+      ctx.strokeStyle = '#fff0ae';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.ellipse(light.x - cam, light.y, 145, 75, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    });
+  }
+
+  function drawEntranceWarnings() {
+    var wave = waves.find(function (item) {
+      return (!item.spawned && item.signalAt && played < item.signalAt) || item.pending.length;
+    });
+    if (!wave) return;
+    var sides = wave.pending.length ? [wave.foes[wave.pending[0].index].side] : wave.foes.map(function (foe) { return foe.side; });
+    ctx.save();
+    ctx.font = 'bold 24px system-ui';
+    ctx.textBaseline = 'middle';
+    sides.filter(function (side, index) { return sides.indexOf(side) === index; }).forEach(function (side) {
+      var x = side === 'left' ? 12 : VIEW_W - 208;
+      ctx.fillStyle = '#291a1a';
+      ctx.fillRect(x, BAND_TOP + 8, 196, 38);
+      ctx.fillStyle = '#ffe4a3';
+      ctx.textAlign = 'center';
+      ctx.fillText(side === 'left' ? 'GUARDS →' : '← GUARDS', x + 98, BAND_TOP + 27);
+    });
+    ctx.restore();
+  }
+
+  function drawBossWarning() {
+    var attacker = foes.find(function (foe) { return KIND[foe.kind].boss && foe.state === 'wind'; });
+    if (!attacker) return;
+    var text = KIND[attacker.kind].boss + ': ATTACK!';
+    ctx.save();
+    ctx.font = 'bold 30px system-ui';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    var width = ctx.measureText(text).width + 36;
+    ctx.fillStyle = '#291a1a';
+    ctx.fillRect((VIEW_W - width) / 2, BAND_TOP + 8, width, 42);
+    ctx.fillStyle = '#ffdc87';
+    ctx.fillText(text, VIEW_W / 2, BAND_TOP + 29);
+    ctx.restore();
   }
 
   function drawSantaNotice(text) {
@@ -1501,7 +1709,10 @@
   document.getElementById('resume').addEventListener('click', closePause);
   document.getElementById('give-up').addEventListener('click', giveUp);
   document.getElementById('retry').addEventListener('click', beginRun);
-  document.getElementById('retry-lose').addEventListener('click', beginRun);
+  document.getElementById('retry-lose').addEventListener('click', function () {
+    if (secondHalf) beginContinuation();
+    else beginRun();
+  });
   pauseBtn.addEventListener('click', function () {
     if (state === 'play') openPause();
     else if (state === 'pause') closePause();
