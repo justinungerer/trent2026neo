@@ -7,7 +7,8 @@ const cell=params.get('stage')==='out-of-the-cell';
 const dispatch=params.get('stage')==='the-last-dispatch';
 const alternate=cell||dispatch;
 const routeEnd=cell?6340:dispatch?8030:14100;
-const worldEnd=alternate?routeEnd+250:14300;
+const firstWorldEnd=alternate?routeEnd+250:14300;
+let worldEnd=firstWorldEnd;
 const exitX=cell?185:dispatch?worldEnd/2:routeEnd;
 const secretPackageX=2160;
 const exitKeyX=routeEnd-195;
@@ -37,24 +38,30 @@ const rifleRate=1.25;
 const firingRate=rifleRate*(dispatch?2:1);
 const rifleFirstAimScale=.5625,rifleWindupScale=.75,rifleIntervalScale=2;
 const alertedFire=3.5/1.3/firingRate*rifleIntervalScale,calmFire=5/1.3/firingRate*rifleIntervalScale;
-const hurdles=(cell?[1350,3280,4880]:dispatch?[890,1940,2860,3500,4780,5850,7090]:[1180,3920,5880,8360]).map(x=>({x,half:24,clear:52}));
+const firstHurdles=(cell?[1350,3280,4880]:dispatch?[890,1940,2860,3500,4780,5850,7090]:[1180,3920,5880,8360]).map(x=>({x,half:24,clear:52}));
+let hurdles=firstHurdles;
 const bellY=188;
 const wrapDuration=.7;
 const ammoDropTime=.28;
 const keys=new Set(),sticks={move:{id:null,x:0,y:0}};
 const reduceMotion=matchMedia('(prefers-reduced-motion: reduce)');
 const snow=Array.from({length:80},(_,i)=>({x:(i*197.37)%W,y:(i*113.91)%H,size:0.6+i%3*.45,speed:14+i%4*11,depth:i%2?.28:.65}));
-const endWall=worldEnd-36, crates=alternate?[405,890,1510,2150,2670,3050,3850,4450,5050,5750,6150].filter(x=>x<routeEnd):[420,1000,1600,2300,3000,3500,4200,5000,5750,6300,7000,7800,8500,9200,9800,10400,11200,12200,13200,13800];
-const lowCover=[...crates.map(x=>({x,half:35})),...hurdles];
+let endWall=worldEnd-36;
+const firstCrates=alternate?[405,890,1510,2150,2670,3050,3850,4450,5050,5750,6150].filter(x=>x<routeEnd):[420,1000,1600,2300,3000,3500,4200,5000,5750,6300,7000,7800,8500,9200,9800,10400,11200,12200,13200,13800];
+let crates=firstCrates;
+let lowCover=[...crates.map(x=>({x,half:35})),...hurdles];
 /* Half the old box density: every 500 px, then keep every third candidate. */
-const supplies=Array.from({length:Math.floor((routeEnd-450)/500)+1},(_,index)=>{
+const firstSupplies=Array.from({length:Math.floor((routeEnd-450)/500)+1},(_,index)=>{
  let x=300+index*500;
  while(crates.some(box=>Math.abs(box-x)<72)||hurdles.some(box=>Math.abs(box.x-x)<72))x+=84;
  return x;
 }).filter(x=>x<routeEnd-60)
  .filter((_,index,original)=>index%3===0&&index/3<Math.round(original.length/3));
+let supplies=firstSupplies;
 const parcels=[{x:1880,y:292,need:52,found:false},{x:4680,y:276,need:64,found:false},{x:7420,y:300,need:48,found:false},{x:11920,y:284,need:58,found:false}];
 let state='intro',player,guards,shots,guardShots,particles,wraps,ammoDrops,relays,documents,gates,locks,terminal,elapsed,camera,ammo,shotsUsed,nextShot,transmit,finished,session,collectedSupplies,alarmNotice,fireQueued=false,spaceWasDown=false,jumpQueued=false,pendingFire=null;
+let secondHalf=false,continuation=null,checkpointElapsed=0,checkpointShots=0;
+const practiceHalf=params.get('practiceHalf');
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const addAmmo=amount=>{ammo=Math.min(maxAmmo,ammo+amount);};
 const origin=params.get('parentOrigin');
@@ -97,7 +104,7 @@ for(const type of ['pointercancel','lostpointercapture'])$('fire').addEventListe
  if(pendingFire===e.pointerId)pendingFire=null;
 });
 $('fire').addEventListener('click',e=>{if(e.detail===0)queueFire();});
-function queueJump(){if(state==='playing'&&player.y<=0)jumpQueued=true;}
+function queueJump(){if(state==='playing'&&(player.y<=0||(secondHalf&&player.onPlatform)))jumpQueued=true;}
 $('jump').addEventListener('pointerdown',queueJump);
 $('jump').addEventListener('click',e=>{if(e.detail===0)queueJump();});
 function clearRiflePosition(x){
@@ -110,6 +117,8 @@ function clearRiflePosition(x){
  return x;
 }
 function reset(){
+ worldEnd=firstWorldEnd;endWall=worldEnd-36;hurdles=firstHurdles;crates=firstCrates;supplies=firstSupplies;
+ lowCover=[...crates.map(x=>({x,half:35})),...hurdles];
  exitKeyFound=false;
  player={x:100,y:0,vy:0,hp:3,shield:0,face:1,fire:0,dying:0,moving:false,duckPose:0};
  const baseline=cell?3:dispatch?4:16;
@@ -133,6 +142,7 @@ function reset(){
   locks=dispatchBays.map(bay=>({x:bay.latchX,done:false}));
   terminal={x:dispatchRadioX};
  }
+ if(secondHalf)setupContinuation();
  updateHud();
 }
 function overlay(mode,title,brief,label){
@@ -143,7 +153,11 @@ function overlay(mode,title,brief,label){
  $('action').textContent=label;$('sheet').hidden=false;
  const restart=$('restart-sequence');if(restart)restart.hidden=mode!=='paused'&&mode!=='lost';
 }
-function start(){if(state==='intro'||state==='lost'||state==='won')reset();state='playing';$('sheet').hidden=true;clearInput()}
+function start(){
+ if(state==='intro'||state==='won'){secondHalf=practiceHalf==='second';checkpointElapsed=0;checkpointShots=0;reset()}
+ else if(state==='lost')reset();
+ state='playing';$('sheet').hidden=true;clearInput()
+}
 $('action').onclick=()=>{if(state==='won'&&session){if(!finished){finished=true;parent.postMessage({type:'trent:complete',version:1,mission:'shelf-escape',runId:session.runId,seconds:Math.round(elapsed),chargesUsed:shotsUsed},session.origin)}}else start()};
 function pause(){if(state==='playing')overlay('paused','HOLD POSITION','Buddy calls this a tactical pause. The depot can wait.','Resume mission')}
 $('pause').onclick=pause;
@@ -173,6 +187,7 @@ function dispatchTarget(){
  return {x:locks[bay].x-120,title:'Shoot the shutter latch',hint:'SHUTTER LATCH',action:'shoot'};
 }
 function missionTarget(){
+ if(secondHalf)return continuationTarget();
  if(dispatch)return dispatchTarget();
  if(cell){
   if(!packageFound)return {x:secretPackageX,title:'The secret package is hidden in the workshop',hideMarker:true};
@@ -192,7 +207,7 @@ function missionTarget(){
 function updateHud(){
  const count=relays.filter(r=>r.done).length,target=missionTarget();
  $('objective').textContent=target.title;
- $('progress').textContent=dispatch?`Sorting bays ${locks.filter(lock=>lock.done).length} / ${dispatchBays.length} · Papers ${documents.reduce((total,doc)=>total+doc.pages.filter(page=>page.found).length,0)} / 6`
+ $('progress').textContent=secondHalf?continuation.progress:dispatch?`Sorting bays ${locks.filter(lock=>lock.done).length} / ${dispatchBays.length} · Papers ${documents.reduce((total,doc)=>total+doc.pages.filter(page=>page.found).length,0)} / 6`
   :cell?(exitKeyFound?'Exit unlocked':packageFound?'Secret package recovered':'Find the secret package')
   :alarmNotice>0?'ALARM · REINFORCEMENT INBOUND':count<3?`${['Freight yard','Switchyard','Signal yard'][count]} · ${count} / 3 relays`:transmit<depotAerials.length?'Find the radio aerial' :transmit<4?'Return to the radio':locks.some(l=>!l.done)?`${locks.filter(l=>l.done).length} / ${locks.length} locks`:exitKeyFound?'Exit is open':'Find the exit key';
  $('health').textContent='♥'.repeat(player.hp)+'♡'.repeat(3-player.hp);
@@ -207,8 +222,96 @@ function tryEscape(title,copy){
  }
  const reachedExit=alternate?Math.abs(player.x-exitX)<32:player.x>=exitX-4;
  if(!exitKeyFound||!reachedExit)return false;
+ if(!secondHalf&&practiceHalf!=='first'){
+  checkpointElapsed=elapsed;checkpointShots=shotsUsed;secondHalf=true;reset();
+  return true;
+ }
  overlay('won',title,copy,session?'Continue the story':'Play again');
  return true;
+}
+function setupContinuation(){
+ worldEnd=cell?6400:dispatch?8100:9200;endWall=worldEnd-36;
+ hurdles=(cell?[1550,3850,5150]:dispatch?[3700,5350,6800]:[1800,3900,5700]).map(x=>({x,half:24,clear:52}));
+ crates=(cell?[720,2450,3000,4450]:dispatch?[3550,4550,5550,6550]:[1700,2900,4700,6100]).slice();
+ lowCover=[...crates.map(x=>({x,half:35})),...hurdles];
+ supplies=cell?[700,2200,4300]:dispatch?[3700,4900,6300]:[1600,3700,5900];
+ relays=[];gates=[];locks=[];terminal={x:-1000};
+ packageFound=cell;exitKeyFound=true;
+ guards=[];
+ const rifle=x=>({x,home:x,hp:2,kind:'rifleman',dir:-1,stun:0,attack:0,cooldown:1.5,highOnly:cell});
+ if(cell)guards=[rifle(1150)];
+ else if(dispatch)guards=[rifle(4550),rifle(6600)];
+ else guards=[rifle(3300),rifle(5900)];
+ continuation={
+  time:0,progress:'CHECKPOINT',exit:dispatch?3200:185,
+  key:cell?5700:dispatch?7400:null,keyFound:false,
+  packageFound:false,orders:[false,false],bell:false,shortcut:false,
+  platform:!cell&&!dispatch?{left:1100,right:6900,height:110}:null,
+  shutters:dispatch?[4000,5050,6100].map((x,i)=>({x,offset:i*.9})):[],
+  highShot:cell
+ };
+ player.x=dispatch?3200:185;camera=Math.max(0,player.x-W*.32);
+ elapsed=checkpointElapsed;shotsUsed=checkpointShots;
+}
+function continuationTarget(){
+ if(cell){
+  if(!continuation.packageFound)return {x:3000,title:'Find the new workshop package',hint:'PACKAGE'};
+  if(!continuation.keyFound)return {x:continuation.key,title:'Find the new exit key',hint:'EXIT KEY'};
+  return {x:continuation.exit,title:'Return to the workshop exit',hint:'EXIT'};
+ }
+ if(dispatch){
+  if(!continuation.keyFound)return {x:continuation.key,title:'Cross the shutters and find the key',hint:'EXIT KEY'};
+  return {x:continuation.exit,title:'Return through the shutters to the central exit',hint:'EXIT'};
+ }
+ if(!continuation.orders[0])return {x:2400,title:'Collect the covered-route order',hint:'LOW ORDER'};
+ if(!continuation.orders[1])return {x:6500,title:'Collect the upper-route order',hint:'UPPER ORDER'};
+ if(!continuation.bell)return {x:1000,title:'Jump to the return alarm bell',hint:'ALARM RELAY'};
+ return {x:continuation.exit,title:'Return to the depot exit',hint:'EXIT'};
+}
+function shutterPhase(shutter){
+ const t=(continuation.time+shutter.offset)%6;
+ return t<2.8?'open':t<4.2?'warning':'closed';
+}
+function updateContinuation(dt){
+ continuation.time+=dt;
+ if(cell){
+  if(!continuation.packageFound&&Math.abs(player.x-3000)<38&&player.y>=48){
+   continuation.packageFound=true;interact(3000,320,'#f9d487',18);
+   if(window.TrentSfx)window.TrentSfx.play('paper');
+  }
+ }else if(!dispatch){
+  if(!continuation.orders[0]&&Math.abs(player.x-2400)<38&&player.y<60){
+   continuation.orders[0]=true;interact(2400,370,'#f9d487',18);
+   if(window.TrentSfx)window.TrentSfx.play('paper');
+  }
+  if(!continuation.orders[1]&&Math.abs(player.x-6500)<38&&player.y>=90){
+   continuation.orders[1]=true;interact(6500,280,'#f9d487',18);
+   if(window.TrentSfx)window.TrentSfx.play('paper');
+  }
+  if(continuation.orders.every(Boolean)&&!continuation.shortcut&&Math.abs(player.x-6800)<55
+   &&(sticks.move.y>.5||keys.has('s')||keys.has('arrowdown'))){
+   continuation.shortcut=true;player.x=1450;player.y=0;player.vy=0;player.onPlatform=false;camera=Math.max(0,player.x-W*.32);
+   interact(player.x,390,'#8feafa',18);
+  }
+  if(continuation.orders.every(Boolean)&&!continuation.bell&&Math.abs(player.x-1000)<34&&player.y>=108){
+   continuation.bell=true;interact(1000,bellY,'#8feafa',24);
+   if(window.TrentSfx)window.TrentSfx.play('bell');
+  }
+ }
+ if(continuation.key!==null&&!continuation.keyFound&&(!cell||continuation.packageFound)&&Math.abs(player.x-continuation.key)<32){
+  continuation.keyFound=true;interact(continuation.key,376,'#f9d487',18);
+  if(window.TrentSfx)window.TrentSfx.play('paper');
+ }
+ const ready=cell?continuation.packageFound&&continuation.keyFound:dispatch?continuation.keyFound:continuation.bell;
+ continuation.progress=cell?(continuation.keyFound?'Return to EXIT':continuation.packageFound?'Package secured · find key':'CHECKPOINT · workshop')
+  :dispatch?(continuation.keyFound?'Key secured · return to EXIT':'CHECKPOINT · watch the shutters')
+   :`Orders ${continuation.orders.filter(Boolean).length} / 2 · ${continuation.bell?'bell cleared':'return to the bell'}`;
+ if(ready&&Math.abs(player.x-continuation.exit)<32){
+  overlay('won','ROUTE COMPLETE','Buddy reached the new exit.','Continue the story');
+  if(!session)$('action').textContent='Play again';
+  return true;
+ }
+ return false;
 }
 function updateDispatch(){
  const bay=locks.findIndex(lock=>!lock.done);
@@ -254,8 +357,22 @@ function update(dt){
  const stickDown=sticks.move.y>.5&&Math.abs(sticks.move.x)<.35;
  const axis=(stickDown?0:sticks.move.x)+(keys.has('d')||keys.has('arrowright')?1:0)-(keys.has('a')||keys.has('arrowleft')?1:0);
  player.moving=Math.abs(axis)>.1;
- if(Math.abs(axis)>.1){const before=player.x;let next=clamp(player.x+clamp(axis,-1,1)*playerSpeed*dt,35,endWall-16);for(let i=0;i<gates.length;i++)if(!relays[i].done&&before<gates[i]&&next>=gates[i]-20)next=gates[i]-20;for(let i=0;i<locks.length;i++){const barrier=locks[i].x+270;if(!locks[i].done&&before<barrier&&next>=barrier-20)next=barrier-20}for(const box of hurdles){const left=box.x-box.half-16,right=box.x+box.half+16;if(player.y<box.clear&&next>left&&next<right)next=before<box.x?Math.min(next,left):Math.max(next,right)}player.x=next;player.face=Math.sign(axis)}
- const up=jumpQueued||keys.has('w')||keys.has('arrowup');jumpQueued=false;if(player.y<=0){if(up)player.vy=760}else player.vy-=2300*dt;player.y+=player.vy*dt;if(player.y<=0){player.y=0;player.vy=0}
+ if(Math.abs(axis)>.1){const before=player.x;let next=clamp(player.x+clamp(axis,-1,1)*playerSpeed*dt,35,endWall-16);for(let i=0;i<gates.length;i++)if(!relays[i].done&&before<gates[i]&&next>=gates[i]-20)next=gates[i]-20;for(let i=0;i<locks.length;i++){const barrier=locks[i].x+270;if(!locks[i].done&&before<barrier&&next>=barrier-20)next=barrier-20}for(const box of hurdles){const left=box.x-box.half-16,right=box.x+box.half+16;if(player.y<box.clear&&next>left&&next<right)next=before<box.x?Math.min(next,left):Math.max(next,right)}if(secondHalf)for(const shutter of continuation.shutters){if(shutterPhase(shutter)!=='closed')continue;if(before<shutter.x&&next>=shutter.x-20)next=shutter.x-20;else if(before>shutter.x&&next<=shutter.x+20)next=shutter.x+20}player.x=next;player.face=Math.sign(axis)}
+ const up=jumpQueued||keys.has('w')||keys.has('arrowup');jumpQueued=false;
+ if(secondHalf&&continuation.platform){
+  const platform=continuation.platform,previousY=player.y;
+  let dropped=false;
+  if(player.onPlatform&&(player.x<platform.left||player.x>platform.right))player.onPlatform=false;
+  if(player.onPlatform){
+   if(up){player.vy=760;player.onPlatform=false}
+   else if(stickDown||keys.has('s')||keys.has('arrowdown')){player.onPlatform=false;player.y=platform.height-.1;player.vy=-60;dropped=true}
+   else player.vy=0;
+  }
+  else if(player.y<=0){if(up)player.vy=760}else player.vy-=2300*dt;
+  player.y+=player.vy*dt;
+  if(!dropped&&!player.onPlatform&&player.vy<=0&&previousY>=platform.height&&player.y<=platform.height&&player.x>=platform.left&&player.x<=platform.right){player.y=platform.height;player.vy=0;player.onPlatform=true}
+  if(player.y<=0){player.y=0;player.vy=0;player.onPlatform=false}
+ }else{if(player.y<=0){if(up)player.vy=760}else player.vy-=2300*dt;player.y+=player.vy*dt;if(player.y<=0){player.y=0;player.vy=0}}
  for(const box of hurdles){const reach=box.half+16;if(player.y<box.clear&&Math.abs(player.x-box.x)<reach)player.x=player.x<box.x?box.x-reach:box.x+reach}
  const down=stickDown||keys.has('s')||keys.has('arrowdown');
  player.ducking=down&&player.y<=0;
@@ -263,7 +380,9 @@ function update(dt){
  player.hidden=player.ducking&&!player.moving&&!keys.has(' ')&&pendingFire===null&&!fireQueued
   &&crates.some(x=>Math.abs(player.x-x)<35);
  const count=relays.filter(r=>r.done).length;
- if(dispatch){
+ if(secondHalf){
+  if(updateContinuation(dt))return;
+ }else if(dispatch){
   if(updateDispatch())return;
  }else if(cell){
   if(!packageFound&&Math.abs(player.x-secretPackageX)<36&&player.y>48){
@@ -277,9 +396,9 @@ function update(dt){
   else if(count===2&&doc.found&&doc.step<doc.power.length&&Math.abs(player.x-doc.power[doc.step])<30){interact(player.x,350,'#8feafa',12);doc.step++}
   const ready=doc.found&&(count!==1||doc.route===doc.routes.length)&&(count!==2||doc.step===doc.power.length);
   if(ready&&!r.done&&Math.abs(player.x-r.x)<34&&player.y>=108){r.done=true;r.progress=1.2;interact(r.x,bellY,'#8feafa',24)}}
- if(!alternate&&count===3&&transmit<depotAerials.length&&Math.abs(player.x-depotAerials[transmit])<28){interact(player.x,350,'#8feafa',12);transmit++}
- if(!alternate&&count===3&&transmit===depotAerials.length&&Math.abs(player.x-terminal.x)<28){transmit=4;interact(player.x,350,'#8feafa',20)}
- if(!alternate&&count===3&&transmit===4&&locks.every(l=>l.done)
+ if(!secondHalf&&!alternate&&count===3&&transmit<depotAerials.length&&Math.abs(player.x-depotAerials[transmit])<28){interact(player.x,350,'#8feafa',12);transmit++}
+ if(!secondHalf&&!alternate&&count===3&&transmit===depotAerials.length&&Math.abs(player.x-terminal.x)<28){transmit=4;interact(player.x,350,'#8feafa',20)}
+ if(!secondHalf&&!alternate&&count===3&&transmit===4&&locks.every(l=>l.done)
   &&tryEscape('MESSAGE RECEIVED','Buddy slips out with Santa’s orders and a stolen stapler. Command calls that a successful extraction.'))return;
  supplies.forEach((x,index)=>{
   if(collectedSupplies.has(index)||Math.abs(player.x-x)>=28)return;
@@ -289,17 +408,20 @@ function update(dt){
   if(player.hp<3)player.hp++;
   interact(x,390,'#c7e9ae',8);
  });
- for(const parcel of parcels)if(!parcel.found&&Math.abs(player.x-parcel.x)<36&&player.y>=parcel.need){parcel.found=true;if(player.hp<3)player.hp++;else addAmmo(2);interact(parcel.x,parcel.y,'#f9d487',14)}
+ if(!secondHalf)for(const parcel of parcels)if(!parcel.found&&Math.abs(player.x-parcel.x)<36&&player.y>=parcel.need){parcel.found=true;if(player.hp<3)player.hp++;else addAmmo(2);interact(parcel.x,parcel.y,'#f9d487',14)}
  const spaceDown=keys.has(' '),wantsShot=fireQueued||(spaceDown&&!spaceWasDown);spaceWasDown=spaceDown;fireQueued=false;
  if(wantsShot&&elapsed>=nextShot&&ammo>0){
   const y=394-player.y;
-  shots.push({x:player.x+player.face*24,y,vx:player.face*560});
+  const shot={x:player.x+player.face*24,y,vx:player.face*560};
+  if(secondHalf&&player.onPlatform)shot.vy=180;
+  shots.push(shot);
   if(window.TrentSfx)window.TrentSfx.play('whiz');
   ammo--;shotsUsed++;nextShot=elapsed+reload;player.fire=.35;
   burst(player.x+player.face*25,y,'#ffd895',5);
  }
  for(const shot of shots){
   shot.x+=shot.vx*dt;
+  if(shot.vy)shot.y+=shot.vy*dt;
   for(const guard of guards)if(guard.hp>0&&Math.abs(shot.x-guard.x)<23&&shot.y>340&&shot.y<450){guard.hp-=damage;guard.stun=.35;guard.attack=0;guard.windup=0;shot.y=-100;if(guard.hp<=0){wraps.push({guard,x:guard.x,age:0,facing:guardFacing(guard)});ammoDrops.push({x:guard.x,age:0});}burst(guard.x,380,guard.hp<=0?'#f8cb7b':'#9aeaf0',guard.hp<=0?24:7);break}
   const lock=locks.find((lock,index)=>lockReady(index)&&!lock.done&&Math.abs(shot.x-lock.x)<23&&shot.y>365&&shot.y<425);if(lock){lock.done=true;shot.y=-100;interact(lock.x,394,'#ffd895',20)}
  }
@@ -330,7 +452,7 @@ function update(dt){
   }
   guard.moving=false;
   const distance=Math.abs(player.x-guard.x),sector=guard.home<2600?0:guard.home<5400?1:guard.home<8100?2:3;
-  const alerted=alternate||sector===3||!relays[sector].done;
+  const alerted=secondHalf||alternate||sector===3||!relays[sector].done;
   const inRange=distance<(alerted?440:275);
   const aimTime=(alerted?.8:1.2)*rifleWindupScale/rifleRate;
   if(guard.windup>0){
@@ -364,7 +486,7 @@ function fireGuardShot(guard){
  guard.hasFired=true;
  if(window.TrentSfx)window.TrentSfx.play('rifle');
  guard.attack=.48;
- const facing=guardFacing(guard),y=guard.shotInCycle?highShotY:lowShotY;
+ const facing=guardFacing(guard),y=guard.highOnly||guard.shotInCycle?highShotY:lowShotY;
  guard.shotFacing=facing;
  guard.shotHeight=y;
  guard.shotInCycle=((guard.shotInCycle||0)+1)%3;
@@ -573,6 +695,34 @@ function drawLocationSign(x,y,text){
  g.fillText(text,x,y);
  g.restore();
 }
+function drawContinuation(){
+ const c=continuation;
+ if(c.platform){
+  g.fillStyle='#705947';g.fillRect(c.platform.left,440-c.platform.height,c.platform.right-c.platform.left,12);
+  g.fillStyle='#f3d37e';g.font='bold 14px system-ui';g.fillText('UPPER ROUTE · DOWN TO DROP',c.platform.left+30,310);
+  drawLocationSign(2400,300,'LOW ORDER');drawLocationSign(6500,225,'UPPER ORDER');
+  if(!c.orders[0]){pickupGlow(2400,370,42);painted('order-page',2400,370,40,46)}
+  if(!c.orders[1]){pickupGlow(6500,280,42);painted('order-page',6500,280,40,46)}
+  drawLocationSign(6800,250,'DOWN: RETURN CHUTE');
+  painted('alarm-bell',1000,bellY,64,86);
+ }else if(cell){
+  drawLocationSign(780,260,'DUCK UNDER HIGH SHOTS');
+  drawLocationSign(1550,270,'JUMP THE BOX');
+  if(!c.packageFound){pickupGlow(3000,305,45);painted('gift-parcel',3000,305,46,48)}
+ }
+ for(const shutter of c.shutters){
+  const phase=shutterPhase(shutter);
+  g.fillStyle=phase==='closed'?'#9a4a4b':phase==='warning'?'#f2bd58':'#6aac8c';
+  g.fillRect(shutter.x-9,phase==='closed'?250:300,18,phase==='closed'?195:30);
+  drawLocationSign(shutter.x,220,phase==='closed'?'CLOSED':phase==='warning'?'CLOSING':'OPEN');
+  g.fillStyle='#98c8bd';g.fillRect(shutter.x-90,442,56,5);g.fillRect(shutter.x+34,442,56,5);
+ }
+ if(c.key!==null&&!c.keyFound&&(!cell||c.packageFound)){
+  pickupGlow(c.key,373,53);painted('depot-key',c.key,373,34,56);
+ }
+ drawLocationSign(c.exit,254,'EXIT');
+ painted('mail-hatch',c.exit,380,60,80);
+}
 function render(){
  scenery();
  const sceneryReady=stageScenery.complete&&stageScenery.naturalWidth;
@@ -615,18 +765,19 @@ function render(){
  }
  for(let x=190;x<worldEnd;x+=760){if(x<camera-150||x>camera+W)continue;g.fillStyle='#694b3c';g.fillRect(x,330,125,55);g.fillStyle='#916548';g.fillRect(x+5,335,115,46);g.strokeStyle='#49392f';g.strokeRect(x,330,125,55);g.fillStyle='#d7bd86';g.fillRect(x+38,335,10,46);g.fillRect(x+85,335,10,46);g.fillStyle='#f1d8a2';g.font='bold 11px system-ui';g.fillText('NORTH DEPOT',x+20,362)}
  }
- const visibleRelays=dispatch?[{x:dispatchBellX,done:missionTarget().hint!=='ALARM RELAY'}]:relays;
+ const visibleRelays=secondHalf?[]:dispatch?[{x:dispatchBellX,done:missionTarget().hint!=='ALARM RELAY'}]:relays;
  for(const r of visibleRelays){g.strokeStyle=r.done?'#5d6e66':'#5c4034';g.lineWidth=5;g.beginPath();g.moveTo(r.x+16,bellY+28);g.lineTo(r.x+16,404);g.stroke();glow(r.x,bellY,58,r.done?'#86d2a433':'#ff6a5588');if(!painted('alarm-bell',r.x,bellY,64,86)){g.fillStyle=r.done?'#6e7a72':'#d23b32';g.beginPath();g.arc(r.x,bellY-8,16,Math.PI,0);g.fill();g.fillStyle=r.done?'#8d7848':'#e2b44a';g.beginPath();g.moveTo(r.x-20,bellY-6);g.lineTo(r.x+20,bellY-6);g.lineTo(r.x+14,bellY+16);g.lineTo(r.x-14,bellY+16);g.closePath();g.fill();g.fillStyle='#c4322c';g.beginPath();g.arc(r.x,bellY+26,5,0,7);g.fill()}}
- if(!alternate){
+ if(!secondHalf&&!alternate){
  for(const p of documents[0].pages)if(!p.found){pickupGlow(p.x,352,47);if(!painted('order-page',p.x,352,40,46)){g.fillStyle='#f4e2b8';g.fillRect(p.x-14,336,28,32);g.fillStyle='#c4453a';g.beginPath();g.arc(p.x,352,6,0,7);g.fill()}}
  if(!documents[1].found){pickupGlow(documents[1].x,358,48);if(!painted('depot-key',documents[1].x,358,28,48)){g.strokeStyle='#e2b44a';g.fillStyle='#e2b44a';g.lineWidth=4;g.beginPath();g.arc(documents[1].x,342,8,0,7);g.stroke();g.fillRect(documents[1].x-2,348,4,22);g.fillRect(documents[1].x-2,364,8,3);g.fillRect(documents[1].x-2,370,6,3)}}
  if(!documents[2].found){pickupGlow(documents[2].x,356,48);if(!painted('cipher-book',documents[2].x,356,40,46)){g.fillStyle='#2f6a52';g.fillRect(documents[2].x-16,338,32,38);g.fillStyle='#d7b15a';g.fillRect(documents[2].x+6,346,8,16)}}
  for(let i=0;i<documents[1].routes.length;i++){const x=documents[1].routes[i];if(!painted('rail-switch',x,348,34,62)){g.fillStyle='#5c534c';g.fillRect(x-12,368,24,8);g.fillRect(x-2,332,5,38);g.fillStyle=i<documents[1].route?'#5eac80':'#d23b32';g.beginPath();g.arc(x,328,6,0,7);g.fill()}}
  for(let i=0;i<documents[2].power.length;i++){const x=documents[2].power[i];if(i){if(documents[2].found&&documents[2].step===i)pickupGlow(x,360,45);if(!painted('signal-fuse',x,360,52,18)){g.fillStyle='#d7b15a';g.fillRect(x-22,354,10,12);g.fillRect(x+12,354,10,12);g.fillStyle='#d5e7ef';g.fillRect(x-12,356,24,8);g.fillStyle='#f0b14a';g.fillRect(x-8,359,16,2)}}else if(!painted('generator',x,352,52,52)){g.fillStyle='#5f6b3e';g.fillRect(x-22,336,44,40);g.fillStyle='#e2b44a';g.beginPath();g.arc(x,328,7,0,7);g.fill();g.strokeStyle='#2c2a28';g.lineWidth=3;g.beginPath();g.arc(x+16,354,7,0,7);g.stroke()}}
  }
- if(dispatch)drawDispatchObjectives();
+ if(dispatch&&!secondHalf)drawDispatchObjectives();
+ if(secondHalf)drawContinuation();
  const marker=missionTarget();
- if(marker.hint==='EXIT KEY'){
+ if(!secondHalf&&marker.hint==='EXIT KEY'){
   pickupGlow(exitKeyX,373,53);
   painted('depot-key',exitKeyX,373,34,56);
  }if(!marker.hideMarker&&marker.x!==terminal.x&&marker.x!==14100){const markerX=marker.action==='shoot'?locks.find(l=>!l.done).x:marker.x;const markerTop=marker.hint==='ALARM RELAY'?bellY-58:305;glow(markerX,markerTop,50,'#ffe29166');g.fillStyle='#ff3030';g.beginPath();g.moveTo(markerX,markerTop+29);g.lineTo(markerX-20,markerTop-7);g.lineTo(markerX+20,markerTop-7);g.closePath();g.fill()}
@@ -637,15 +788,15 @@ function render(){
   pickupGlow(drop.x,y,31,'#c7e9ae');
   painted('ammo-box',drop.x,y,40,34);
  }
- for(const parcel of parcels)if(!parcel.found){pickupGlow(parcel.x,parcel.y,40);if(!painted('gift-parcel',parcel.x,parcel.y,36,36)){g.fillStyle='#f7e7c2';g.fillRect(parcel.x-12,parcel.y-14,24,24);g.fillStyle='#d4534c';g.fillRect(parcel.x-12,parcel.y-4,24,5);g.fillRect(parcel.x-3,parcel.y-14,6,24)}}
+ if(!secondHalf)for(const parcel of parcels)if(!parcel.found){pickupGlow(parcel.x,parcel.y,40);if(!painted('gift-parcel',parcel.x,parcel.y,36,36)){g.fillStyle='#f7e7c2';g.fillRect(parcel.x-12,parcel.y-14,24,24);g.fillStyle='#d4534c';g.fillRect(parcel.x-12,parcel.y-4,24,5);g.fillRect(parcel.x-3,parcel.y-14,6,24)}}
  for(const box of hurdles){if(!painted('wood-crate',box.x,445-box.clear/2,box.half*2+22,box.clear+10)){g.fillStyle='#8c5c3b';g.fillRect(box.x-box.half,445-box.clear,box.half*2,box.clear);g.strokeStyle='#3d2a22';g.strokeRect(box.x-box.half,445-box.clear,box.half*2,box.clear)}}
  for(let i=0;i<gates.length;i++){const x=gates[i];g.fillStyle=relays[i].done?'#5c8b74':'#9a4a4b';g.fillRect(x-7,250,14,relays[i].done?140:195);g.fillStyle=relays[i].done?'#97e4a4':'#f6b36a';g.beginPath();g.arc(x,249,10,0,7);g.fill();if(!relays[i].done){g.strokeStyle='#e9aa81';g.lineWidth=5;g.beginPath();g.moveTo(x-60,370);g.lineTo(x+60,370);g.stroke()}}
  glow(terminal.x,348,70,'#87eadb55');if(!painted('field-radio',terminal.x,356,78,52)){g.fillStyle='#4e6840';g.fillRect(terminal.x-28,338,56,36);g.fillStyle='#1d2420';g.fillRect(terminal.x-18,346,18,16);g.fillStyle='#e6d3a4';g.beginPath();g.arc(terminal.x+12,354,8,0,7);g.fill()}
  if(!alternate&&relays.every(r=>r.done)&&transmit<depotAerials.length){for(let i=0;i<depotAerials.length;i++){const x=depotAerials[i],active=transmit===i;if(active)glow(x,330,48,'#ffe29188');if(!painted('radio-aerial',x,318,36,86)){g.strokeStyle=active?'#ffe291':'#8aa9a5';g.lineWidth=4;g.beginPath();g.moveTo(x,360);g.lineTo(x,286);g.moveTo(x-12,304);g.lineTo(x+12,304);g.moveTo(x-9,292);g.lineTo(x+9,292);g.stroke()}}}
- if(cell&&!packageFound&&!paintedFrame('alternate-objectives',0,2,2,secretPackageX,305,58,55)){
+ if(!secondHalf&&cell&&!packageFound&&!paintedFrame('alternate-objectives',0,2,2,secretPackageX,305,58,55)){
   painted('gift-parcel',secretPackageX,305,46,48);
  }
- if(alternate){
+ if(alternate&&!secondHalf){
   if(exitKeyFound)pickupGlow(exitX,393,74);
   if(!paintedFrame('alternate-objectives',cell?2:3,2,2,exitX,cell?376:398,cell?142:82,cell?138:94))painted(dispatch?'mail-hatch':'wood-crate',exitX,356,70,84);
   if(cell)drawLocationSign(exitX,254,'EXIT');
@@ -660,7 +811,7 @@ function render(){
   g.fillStyle=done?'#5c8b74':'#9a4a4b';g.fillRect(barrier-7,250,14,done?140:195);
   g.fillStyle=done?'#97e4a4':'#f6b36a';g.beginPath();g.arc(barrier,249,10,0,7);g.fill();
  }
- if(!alternate&&!painted('mail-hatch',14108,318,58,84)){g.fillStyle=transmit>=4&&locks.every(l=>l.done)?'#2f6a52':'#243e40';g.beginPath();g.arc(14108,300,26,Math.PI,0);g.fill();g.fillRect(14082,300,52,64)}
+ if(!secondHalf&&!alternate&&!painted('mail-hatch',14108,318,58,84)){g.fillStyle=transmit>=4&&locks.every(l=>l.done)?'#2f6a52':'#243e40';g.beginPath();g.arc(14108,300,26,Math.PI,0);g.fill();g.fillRect(14082,300,52,64)}
  for(const guard of guards){
   if(guard.hp<=0)continue;
   g.fillStyle='#071a1a77';g.beginPath();g.ellipse(guard.x,447,32,8,0,0,7);g.fill();
@@ -675,7 +826,7 @@ function render(){
    glow(flashX,guard.shotHeight,21,'#ffd887dd');
    g.fillStyle='#fff1bf';g.beginPath();g.ellipse(flashX,guard.shotHeight,7,3,0,0,7);g.fill();
   }
-  if(guard.windup>0){g.fillStyle='#ffe18b';g.font='bold 20px system-ui';g.fillText(guard.shotInCycle?'DUCK':'!',guard.x-4,318)}
+  if(guard.windup>0){g.fillStyle='#ffe18b';g.font='bold 20px system-ui';g.fillText(guard.highOnly||guard.shotInCycle?'DUCK':'!',guard.x-4,318)}
  }
  for(const wrap of wraps){
   const progress=reduceMotion.matches?1:Math.min(1,wrap.age/wrapDuration);
@@ -709,7 +860,14 @@ function resize(){
 }
 window.addEventListener('resize',resize);
 resize();
-const missionSteps=cell?[
+const missionSteps=practiceHalf==='second'?(cell?[
+ 'Dodge the high shots and jump the box. Find the new package and key, then return to EXIT.'
+]:dispatch?[
+ 'Cross the marked shutters when they open. Take the key and return to the central EXIT.'
+]:[
+ 'Collect an order on the lower route and one on the upper route.',
+ 'Crouch at the far return chute for a shortcut, then jump to the alarm bell and reach EXIT.'
+]):cell?[
  'Find the secret package hidden in the workshop. Jump to collect it.',
  'Find the key at the far end, then return to the door marked EXIT.'
 ]:dispatch?[

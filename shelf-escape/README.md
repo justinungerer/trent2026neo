@@ -55,6 +55,14 @@ the pause button; switching tabs or losing focus also pauses. A
 retry restores health, the mission objectives, and the earned equipment.
 Physical iPhone Safari and Android testing is still needed.
 
+Each level now continues from its original ending at a checkpoint. A loss in
+the continuation retries there with the earned equipment; restarting the
+minigame begins again. The workshop continuation uses a high-shot guard,
+jumpable boxes, a new package and key. In the depot, collect orders on the
+ground and upper walkway, then return to the bell and exit. Pull down to drop
+from the walkway or use the marked return chute after collecting both orders.
+The final continuation has timed shutters that reopen for the trip back.
+
 Simulation advances in steps of at most 1/60 second, catching up to 250 ms
 per rendered frame. Longer stalls are capped rather than applied as unsafe
 large jumps; tab or focus loss pauses the mission.
@@ -70,10 +78,10 @@ Run the deterministic mission and messaging checks with
 
 ## Campaign integration
 
-The quiz passes equipment via query parameters: `charges=2` selects 12 shots
-(otherwise 24), `reload=slow` selects a 570 ms cadence (otherwise 270 ms), and
+The quiz passes equipment via query parameters: `charges=2` selects 6 shots
+(otherwise 12), `reload=slow` selects a 570 ms cadence (otherwise 270 ms), and
 `ribbon=plain` makes guards take two hits (otherwise one). These values also
-apply after resupply. Standalone defaults are 24 shots, fast reload, and
+apply after resupply. Standalone defaults are 12 shots, fast reload, and
 enchanted ribbon. A `weapon=locked` debug parameter disables ammunition and is
 not a reachable quiz loadout.
 

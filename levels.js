@@ -209,6 +209,7 @@ window.TrentLevels = {
     {
       "id": "out-of-the-cell",
       "title": "Out of the Cell",
+      "secondHalf": true,
       "lines": [
         "The guards had put Buddy’s things on a bench outside his cell.",
         "Through the bars, he could just see the familiar coil of ribbon.",
@@ -219,6 +220,7 @@ window.TrentLevels = {
       "id": "depot-orders",
       "title": "The shelf operative",
       "original": true,
+      "secondHalf": true,
       "lines": [
         "Buddy retrieved his ribbon gun and slipped deeper into the depot.",
         "The guards had scattered his orders among the freight and signal yards.",
@@ -228,6 +230,7 @@ window.TrentLevels = {
     {
       "id": "the-last-dispatch",
       "title": "The Last Dispatch",
+      "secondHalf": true,
       "lines": [
         "The camp route was folded small enough to fit inside Buddy’s coat.",
         "Somewhere past the sorting racks, an Allied drop box stood under a lamp.",

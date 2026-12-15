@@ -7,6 +7,7 @@ const path=require('node:path');
 const source=fs.readFileSync(path.join(__dirname,'game.js'),'utf8');
 
 function game(query=''){
+ if(!query.includes('practiceHalf='))query+=(query?'&':'?')+'practiceHalf=first';
  const listeners={};
  const element=()=>({style:{},textContent:'',innerHTML:'',hidden:false,handlers:{},addEventListener(type,fn){this.handlers[type]=fn},querySelector(){return {style:{}}},setPointerCapture(){},getBoundingClientRect(){return {left:0,top:0,width:100,height:100}}});
  const elements={};for(const id of ['world','move','fire','jump','title','brief','equipment','action','sheet','pause','objective','progress','health','ammo','hint'])elements[id]=element();
@@ -127,6 +128,95 @@ test('failure retry resets the earned loadout and pause clears input',()=>{
  start();let steps=0;while(state==='playing'&&steps++<2000){keys.add('d');update(.02)}
  const failed=state;start();JSON.stringify({paused,failed,ammo,hp:player.hp,x:player.x})`));
  assert.deepEqual(result,{paused:true,failed:'lost',ammo:6,hp:3,x:100});
+});
+
+test('all stages enter and retry the checkpoint with their quiz loadout',()=>{
+ for(const stage of ['out-of-the-cell','','the-last-dispatch']){
+  const {run}=game(`?stage=${stage}&charges=2&ribbon=plain&practiceHalf=entire`);
+  const result=JSON.parse(run(`start();player.hp=1;ammo=0;elapsed=37;shotsUsed=4;
+   exitKeyFound=true;player.x=exitX;tryEscape('old','old');
+   const midpoint={secondHalf,state,hp:player.hp,ammo,elapsed,shotsUsed};
+   player.hp=1;ammo=0;continuation.keyFound=true;guardShots=[{x:1,y:334,vx:1}];
+   overlay('lost','lost','lost','retry');start();
+   JSON.stringify({midpoint,retry:{secondHalf,state,hp:player.hp,ammo,elapsed,shotsUsed,keyFound:continuation.keyFound,shots:guardShots.length}})`));
+  assert.deepEqual(result.midpoint,{secondHalf:true,state:'playing',hp:3,ammo:6,elapsed:37,shotsUsed:4});
+  assert.deepEqual(result.retry,{secondHalf:true,state:'playing',hp:3,ammo:6,elapsed:37,shotsUsed:4,keyFound:false,shots:0});
+ }
+});
+
+test('workshop continuation uses high shots, a jumpable box and a new package and key',()=>{
+ const {run}=game('?stage=out-of-the-cell&practiceHalf=second');
+ const result=JSON.parse(run(`start();const sentry=guards[0];fireGuardShot(sentry);
+  const high=guardShots[0].y===highShotY;guards=[];guardShots=[];
+  player.x=3000;player.y=0;update(0);const packageNeedsJump=!continuation.packageFound;
+  player.y=60;update(0);const foundPackage=continuation.packageFound;
+  player.x=continuation.key;player.y=0;update(0);const foundKey=continuation.keyFound;
+  player.x=continuation.exit;update(0);
+  JSON.stringify({high,box:hurdles.some(h=>h.x===1550),packageNeedsJump,packageFound:foundPackage,keyFound:foundKey,state})`));
+ assert.deepEqual(result,{high:true,box:true,packageNeedsJump:true,packageFound:true,keyFound:true,state:'won'});
+});
+
+test('depot continuation reaches both height routes and the return chute without ammunition',()=>{
+ for(const charges of ['2','4']){
+  const {run}=game(`?charges=${charges}&weapon=locked&practiceHalf=second`);
+  const result=JSON.parse(run(`start();guards=[];let steps=0;
+   function walk(goal,stayLow=false){
+    while(Math.abs(player.x-goal)>20&&steps++<12000){
+     keys.clear();const dir=Math.sign(goal-player.x);keys.add(dir>0?'d':'a');
+     if(stayLow&&player.onPlatform)keys.add('s');
+     if(hurdles.some(h=>Math.sign(h.x-player.x)===dir&&Math.abs(h.x-player.x)<85&&player.y<h.clear))keys.add('w');
+     update(.02);
+    }keys.clear();
+   }
+   walk(2400,true);update(0);const low=continuation.orders[0],lowState={x:player.x,y:player.y,onPlatform:player.onPlatform};
+   keys.add('w');update(.02);keys.clear();for(let i=0;i<60;i++)update(.02);
+   const elevated=player.onPlatform&&player.y===110;
+   walk(6500);update(0);const high=continuation.orders[1];
+   walk(6800);keys.add('s');update(.02);keys.clear();const shortcut=continuation.shortcut&&player.x===1450;
+   walk(1000);keys.add('w');for(let i=0;i<35;i++)update(.02);keys.clear();
+   const bell=continuation.bell;walk(185);update(0);
+   JSON.stringify({low,lowState,elevated,high,shortcut,bell,state,shotsUsed,steps})`));
+  assert.equal(result.low,true,JSON.stringify(result));
+  assert.equal(result.elevated,true,JSON.stringify(result));
+  assert.equal(result.high,true,JSON.stringify(result));
+  assert.equal(result.shortcut,true,JSON.stringify(result));
+  assert.equal(result.bell,true,JSON.stringify(result));
+  assert.equal(result.state,'won',JSON.stringify(result));
+  assert.equal(result.shotsUsed,0);
+ }
+});
+
+test('shutters reopen, permit passage in both directions, and never require ammunition',()=>{
+ const {run}=game('?stage=the-last-dispatch&weapon=locked&practiceHalf=second');
+ const result=JSON.parse(run(`start();guards=[];let steps=0;
+  function walk(goal){
+   while(state==='playing'&&Math.abs(player.x-goal)>20&&steps++<16000){
+    keys.clear();const dir=Math.sign(goal-player.x);keys.add(dir>0?'d':'a');
+    if(hurdles.some(h=>Math.sign(h.x-player.x)===dir&&Math.abs(h.x-player.x)<85&&player.y<h.clear))keys.add('w');
+    update(.02);
+   }keys.clear();
+  }
+  const shutter=continuation.shutters[0];
+  continuation.time=4.5;const closed=shutterPhase(shutter)==='closed';
+  player.x=shutter.x-20;keys.add('d');update(.02);const blocked=player.x===shutter.x-20;keys.clear();
+  walk(continuation.key);const key=continuation.keyFound;
+  walk(continuation.exit);update(0);
+  JSON.stringify({closed,blocked,key,state,shotsUsed,steps})`));
+ assert.equal(result.closed,true);assert.equal(result.blocked,true);
+ assert.equal(result.key,true,JSON.stringify(result));
+ assert.equal(result.state,'won',JSON.stringify(result));assert.equal(result.shotsUsed,0);
+});
+
+test('the depot orders can be collected in either order and upper-route shots reach guards',()=>{
+ const {run}=game('?practiceHalf=second&ribbon=plain');
+ const result=JSON.parse(run(`start();guards=[];player.x=6500;player.y=110;player.vy=0;player.onPlatform=true;update(0);
+  const upperFirst=continuation.orders[1]&&!continuation.orders[0];
+  player.x=2400;player.y=0;player.onPlatform=false;update(0);const both=continuation.orders.every(Boolean);
+  player.x=2000;player.y=110;player.vy=0;player.onPlatform=true;
+  const guard={x:2200,home:2200,hp:2,kind:'rifleman',dir:-1,stun:0,attack:0,cooldown:10};guards=[guard];
+  keys.add(' ');update(.02);keys.clear();for(let i=0;i<30;i++)update(.02);
+  JSON.stringify({upperFirst,both,guardHit:guard.hp===1})`));
+ assert.deepEqual(result,{upperFirst:true,both:true,guardHit:true});
 });
 
 test('crate concealment prevents ranged targeting until Buddy moves or fires',()=>{
