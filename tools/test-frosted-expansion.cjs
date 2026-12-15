@@ -38,9 +38,15 @@ window.skyTest = {
     for (let i = 0; i < seconds * 60 && state === 'playing'; i++) {
       player.shield = 100;
       if ((mode === 'defend' || mode === 'miss') && defense) {
-        const group = defense.active ? defense.launched - 1 : defense.launched;
-        const lane = defenseLane(Math.min(group, defense.total - 1));
-        player.x = mode === 'defend' ? (lane ? 360 : 120) : (lane ? 25 : 455);
+        const bossNow = enemies.find(e => largeCraft(e.kind) && e.hp > 0);
+        if (mode === 'defend' && bossNow) {
+          player.y = 315;
+          player.x = clamp(bossNow.x, 25, 455);
+        } else {
+          const group = defense.active ? defense.launched - 1 : defense.launched;
+          const lane = defenseLane(Math.min(group, defense.total - 1));
+          player.x = mode === 'defend' ? (lane ? 360 : 120) : (lane ? 25 : 455);
+        }
       }
       const scout = enemies.find(e => e.continuationScout && e.hp > 0 && !e.escaped);
       if (mode === 'scout' && scout) {

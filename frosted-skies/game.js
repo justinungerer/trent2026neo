@@ -147,14 +147,15 @@ function beginSecondHalf(savedScore) {
   midpointScore = savedScore;
   score = savedScore;
   ui.score.textContent = String(score).padStart(6, '0');
-  nextWave = Infinity;
+  nextWave = 1.4;
   nextTarget = Infinity;
   bossAt = null;
   if (scouts) {
-    continuation = { scoutAt: 3, bossAt: null, scoutSpawned: false, supplyAt: null };
-    ui.phase.textContent = 'CHECKPOINT · SCOUT INBOUND';
+    continuation = { scoutAt: 6, bossAt: null, scoutSpawned: false, supplyAt: null };
+    ui.phase.textContent = 'CHECKPOINT · PATROLS BEFORE SCOUT';
   } else if (workshop) {
-    defense = { marks: 3, launched: 0, completed: 0, total: 10, next: 5, active: null };
+    nextWave = 2.4;
+    defense = { marks: 3, launched: 0, completed: 0, total: 9, next: 2.6, active: null, commanderSpawned: false };
     paintProtection();
     ui.phase.textContent = 'CHECKPOINT · PROTECT THE WORKSHOP';
   } else {
@@ -355,8 +356,8 @@ function spawnTarget() {
 function resolveScout(intercepted) {
   if (continuation.bossAt !== null) return;
   continuation.intercepted = intercepted;
-  continuation.bossAt = time + 5;
-  ui.phase.textContent = intercepted ? 'SCOUT INTERCEPTED · PICKUP RELEASED' : 'SCOUT ESCAPED · COMMANDER STILL INBOUND';
+  continuation.bossAt = time + 3.5;
+  ui.phase.textContent = intercepted ? 'SCOUT INTERCEPTED · WEAPONS DROPPED' : 'SCOUT ESCAPED · COMMANDER INBOUND';
 }
 function defenseLane(group) {
   return [0, 1, 1, 0, 1, 0, 0, 1, 0, 1][group];
@@ -364,21 +365,26 @@ function defenseLane(group) {
 function updateSecondHalf() {
   if (scouts && !continuation.scoutSpawned && time >= continuation.scoutAt) {
     continuation.scoutSpawned = true;
-    const scout = { kind: 'drone', hp: 24, maxHp: 24, x: -40, y: 205, direction: 1, age: 0, fire: 2, passes: 0, continuationScout: true };
+    const scout = { kind: 'drone', hp: 52, maxHp: 52, x: -40, y: 190, direction: 1, age: 0, fire: 1.8, passes: 0, continuationScout: true };
     enemies.push(scout);
     for (const side of [-1, 1]) {
-      enemies.push({ kind: 'skiff', hp: CRAFT.skiff.hp, x: -40, y: 205, age: 0, fire: 2.5, escort: scout, escortSide: side });
+      enemies.push({ kind: 'skiff', hp: CRAFT.skiff.hp, x: -40, y: 190, age: 0, fire: 2.2, escort: scout, escortSide: side });
     }
     ui.phase.textContent = 'MARKED SCOUT · TWO PASSES';
   }
   if (scouts && continuation.bossAt !== null && time >= continuation.bossAt && !bossSpawned) {
     bossSpawned = true;
     spawnBoss('boss');
+    if (continuation.intercepted) {
+      const commander = enemies.find(e => e.kind === 'boss');
+      if (commander) { commander.hp = 52; commander.maxHp = 52; }
+    }
   }
   if (continuation && continuation.supplyAt !== null && continuation.supplyAt !== undefined && time >= continuation.supplyAt) {
     continuation.supplyAt = null;
     spawn();
-    parcels.push({ x: W / 2, y: 300, kind: 'health' });
+    parcels.push({ x: W * .35, y: 270, kind: 'missile' });
+    parcels.push({ x: W * .65, y: 270, kind: 'health' });
     ui.phase.textContent = 'SUPPLY WAVE · FLAGSHIP INBOUND';
   }
   if (!defense) return;
@@ -386,13 +392,17 @@ function updateSecondHalf() {
     defense.active = null;
     defense.completed++;
     if (defense.completed === defense.total) {
-      bossesCleared = true;
-      clearAt = time + 2;
-      bolts = [];
-      ui.phase.textContent = 'WORKSHOP SECURE · AIRSPACE CLEAR';
+      if (!defense.commanderSpawned) {
+        defense.commanderSpawned = true;
+        parcels.push({ x: W / 2, y: 260, kind: 'homing' });
+        spawnBoss('boss');
+        const siegeBoss = enemies.find(e => e.kind === 'boss');
+        if (siegeBoss) { siegeBoss.hp = 110; siegeBoss.maxHp = 110; }
+        ui.phase.textContent = 'WORKSHOP DEFENSE HELD · SIEGE COMMANDER INBOUND';
+      }
       return;
     }
-    defense.next = time + 5;
+    defense.next = time + 2.5;
   }
   if (!defense.active && defense.launched < defense.total) {
     const lane = defenseLane(defense.launched) ? 'RIGHT' : 'LEFT';
@@ -400,11 +410,19 @@ function updateSecondHalf() {
     if (time >= defense.next) {
       const base = lane === 'LEFT' ? W * .25 : W * .75;
       defense.groupMissed = false;
-      defense.active = Array.from({ length: 3 + Math.floor(defense.launched / 4) }, (_, i) => ({
+      const bombers = Array.from({ length: 3 + Math.floor(defense.launched / 3) }, (_, i) => ({
         kind: 'hauler', hp: CRAFT.hauler.hp, x: base, base, y: -45 - i * 75,
-        age: 0, fire: 2.5 + i * .4, defenseGroup: defense.launched
+        age: 0, fire: 2.2 + i * .35, defenseGroup: defense.launched
       }));
-      enemies.push(...defense.active);
+      const escorts = defense.launched % 2 === 1 ? [-1, 1].map(side => ({
+        kind: 'skiff', hp: CRAFT.skiff.hp, x: base + side * 52, y: -60,
+        age: 0, fire: 1.9, escort: bombers[0], escortSide: side
+      })) : [];
+      if (defense.launched === 2 || defense.launched === 5) {
+        parcels.push({ x: base, y: 220, kind: defense.launched === 2 ? 'missile' : 'homing' });
+      }
+      defense.active = bombers;
+      enemies.push(...bombers, ...escorts);
       defense.launched++;
     }
   }
@@ -628,12 +646,20 @@ function fell(enemy) {
   }
   if (enemy.continuationScout) {
     resolveScout(true);
-    parcels.push({ x: enemy.x, y: enemy.y, kind: 'laser' });
+    parcels.push({ x: clamp(enemy.x, 40, W - 40), y: enemy.y, kind: 'missile' });
+    parcels.push({ x: clamp(enemy.x + 36, 40, W - 40), y: enemy.y + 24, kind: 'laser' });
   }
   if (enemy.kind === 'boss') {
-    flagshipAt = time + (secondHalf ? 15 : 30);
-    if (secondHalf) continuation.supplyAt = time + 3;
-    ui.phase.textContent = 'COMMANDER DOWN · PUSH THROUGH THE FINAL PATROLS';
+    if (defense) {
+      bossesCleared = true;
+      clearAt = time + 1.8;
+      bolts = [];
+      ui.phase.textContent = 'WORKSHOP SECURE · AIRSPACE CLEAR';
+    } else {
+      flagshipAt = time + (secondHalf ? 16 : 30);
+      if (secondHalf) continuation.supplyAt = time + 3;
+      ui.phase.textContent = 'COMMANDER DOWN · PUSH THROUGH THE FINAL PATROLS';
+    }
   }
   if (enemy.kind === 'flagship') {
     bossesCleared = true;
@@ -1006,12 +1032,19 @@ function render() {
       g.textAlign = 'center';
       for (let side = 0; side < 2; side++) {
         const x = enemy.x + (side ? 55 : -55);
+        const ratio = Math.max(0, enemy.wings[side]) / 60;
         g.strokeStyle = enemy.wings[side] > 0 ? colors.gold : colors.blue;
         g.beginPath();
         g.arc(x, enemy.y, 17, 0, Math.PI * 2);
         g.stroke();
+        g.fillStyle = '#142030cc';
+        g.fillRect(x - 18, enemy.y + 18, 36, 4);
+        if (ratio > 0) {
+          g.fillStyle = colors.gold;
+          g.fillRect(x - 18, enemy.y + 18, 36 * ratio, 4);
+        }
         g.fillStyle = enemy.wings[side] > 0 ? colors.gold : colors.blue;
-        g.fillText(enemy.wings[side] > 0 ? (side ? 'SPREAD' : 'CANNON') : 'OFF', x, enemy.y + 28);
+        g.fillText(enemy.wings[side] > 0 ? (side ? 'SPREAD' : 'CANNON') : 'OFF', x, enemy.y + 32);
       }
     }
     if (enemy.impact > 0) {
