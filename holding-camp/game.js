@@ -232,26 +232,39 @@
 
   function continuationPlan() {
     if (cellPassage) return [
-      { at: .08, foes: [{ k: 'light', side: 'left' }, { k: 'mid', side: 'right' }] },
-      { at: .25, foes: [{ k: 'light', side: 'right' }, { k: 'light', side: 'right' }] },
-      { at: .39, foes: [{ k: 'heavy', side: 'left' }, { k: 'light', side: 'right' }] },
-      { at: .49, foes: [{ k: 'mid', side: 'left' }, { k: 'light', side: 'left' }] },
-      { at: .63, foes: [{ k: 'mid', side: 'right' }, { k: 'light', side: 'left' }, { k: 'light', side: 'right' }] },
-      { at: .73, foes: [{ k: 'light', side: 'left' }, { k: 'heavy', side: 'right' }] },
-      { at: .83, foes: [{ k: 'heavy', side: 'right' }, { k: 'mid', side: 'left' }] }
+      { at: .07, foes: [{ k: 'light', side: 'left' }, { k: 'mid', side: 'right' }] },
+      { at: .16, foes: [{ k: 'mid', side: 'left' }, { k: 'light', side: 'right' }, { k: 'light', side: 'left' }] },
+      { at: .26, foes: [{ k: 'heavy', side: 'right' }, { k: 'light', side: 'left' }] },
+      { at: .36, foes: [{ k: 'mid', side: 'left' }, { k: 'mid', side: 'right' }] },
+      { at: .46, foes: [{ k: 'heavy', side: 'left' }, { k: 'light', side: 'right' }, { k: 'light', side: 'right' }] },
+      { at: .56, foes: [{ k: 'mid', side: 'right' }, { k: 'heavy', side: 'left' }] },
+      { at: .67, foes: [{ k: 'light', side: 'left' }, { k: 'mid', side: 'right' }, { k: 'heavy', side: 'right' }] },
+      { at: .78, foes: [{ k: 'heavy', side: 'left' }, { k: 'mid', side: 'right' }, { k: 'light', side: 'left' }] },
+      { at: .90, together: true, foes: [{ k: 'heavy', side: 'left' }, { k: 'mid', side: 'right' }, { k: 'heavy', side: 'right' }] }
     ];
     if (gateFight) {
       var groups = [];
       var formations = [
-        ['light', 'light', 'mid', 'light', 'mid', 'light', 'light'],
-        ['mid', 'light', 'light', 'heavy', 'light', 'mid', 'light'],
-        ['heavy', 'light', 'mid', 'light', 'mid', 'light', 'heavy']
+        [
+          [{ k: 'light', side: 'left' }, { k: 'light', side: 'right' }, { k: 'mid', side: 'right' }],
+          [{ k: 'mid', side: 'left' }, { k: 'light', side: 'left' }, { k: 'light', side: 'right' }],
+          [{ k: 'heavy', side: 'right' }, { k: 'light', side: 'left' }, { k: 'mid', side: 'right' }]
+        ],
+        [
+          [{ k: 'mid', side: 'left' }, { k: 'heavy', side: 'right' }, { k: 'light', side: 'left' }],
+          [{ k: 'light', side: 'right' }, { k: 'mid', side: 'left' }, { k: 'mid', side: 'right' }, { k: 'light', side: 'left' }],
+          [{ k: 'heavy', side: 'left' }, { k: 'heavy', side: 'right' }, { k: 'light', side: 'right' }]
+        ],
+        [
+          [{ k: 'heavy', side: 'left' }, { k: 'mid', side: 'right' }, { k: 'light', side: 'left' }],
+          [{ k: 'mid', side: 'left' }, { k: 'heavy', side: 'right' }, { k: 'mid', side: 'right' }, { k: 'light', side: 'left' }],
+          [{ k: 'heavy', side: 'left' }, { k: 'heavy', side: 'right' }, { k: 'mid', side: 'left' }, { k: 'light', side: 'right' }]
+        ]
       ];
       for (var section = 0; section < 3; section++) {
         for (var group = 0; group < 3; group++) {
-          var side = (section + group) % 2 ? 'right' : 'left';
           groups.push({ at: .08 + section * .27 + group * .025, restAfter: group === 2,
-            foes: formations[section].map(function (kind) { return { k: kind, side: side }; }) });
+            foes: formations[section][group] });
         }
       }
       groups.push({ at: .91, foes: [{ k: 'enforcer', side: 'right' }] });
@@ -316,6 +329,8 @@
   var shake = 0;
   var cam = 0;
   var nextSectionAt = 0;
+  var lightAlertAt = 0;
+  var lightExposure = 0;
   var held = { left: false, right: false, up: false, down: false };
   var santa;
   var foes;
@@ -397,7 +412,9 @@
       out.push({
         x: START_X + OUTBOUND * src.at * WALK,
         y: BAND_TOP + BAND_H * src.y,
-        got: false
+        got: false,
+        stamina: !!src.stamina,
+        weapon: src.weapon || null
       });
     }
     for (var slot = 1; slot <= (cellPassage || yardPassage ? 8 : 6); slot++) {
@@ -583,7 +600,7 @@
 
   function beginContinuation() {
     secondHalf = true;
-    WALK = cellPassage ? 10000 : gateFight ? 5400 : 9000;
+    WALK = cellPassage ? 8400 : gateFight ? 5400 : 9000;
     GATE_X = START_X + WALK;
     EXIT_X = GATE_X;
     WORLD_R = GATE_X + 240;
@@ -591,13 +608,17 @@
       return { x: START_X + WALK * slot[0], y: BAND_TOP + BAND_H * slot[1] };
     });
     WAVE_PLAN = continuationPlan();
-    PICK_PLAN = [{ at: .22, y: .62 }, { at: .53, y: .38 }, { at: .78, y: .73 }];
+    PICK_PLAN = gateFight
+      ? [{ at: .31, y: .32, stamina: true }, { at: .60, y: .68, stamina: true }, { at: .86, y: .45, weapon: 'club' }]
+      : [{ at: .22, y: .62 }, { at: .53, y: .38 }, { at: .78, y: .73 }];
     keyTaken = cellPassage;
     santa = freshSanta();
     foes = [];
     waves = makeWaves();
     picks = makePicks();
     nextSectionAt = 0;
+    lightAlertAt = 0;
+    lightExposure = 0;
     played = checkpointPlayed;
     shake = 0;
     cam = initialCamera();
@@ -832,7 +853,7 @@
     wave.sent++;
     wave.nextAt = played + 5;
     for (var i = 0; i < wave.foes.length; i++) {
-      if (!wave.together && (yardPassage || gateFight || secondHalf)) wave.pending.push({ index: i, at: played + i * (secondHalf && gateFight ? 1.25 : .45) });
+      if (!wave.together && (yardPassage || gateFight || secondHalf)) wave.pending.push({ index: i, at: played + i * (secondHalf && gateFight ? .55 : .45) });
       else spawnFoe(wave, i);
     }
     // The gatehouse gets a second, individually timed group.
@@ -1168,6 +1189,26 @@
       foes[i].x = clamp(foes[i].x, 20, WORLD_R);
     }
     updatePickups();
+    if (secondHalf && yardPassage) {
+      if (inSearchlight()) {
+        lightExposure += dt;
+        if (lightExposure > 0.7 && played >= lightAlertAt && living() < 6) {
+          lightExposure = 0;
+          lightAlertAt = played + 8;
+          sfx('knock');
+          say('Searchlight spotted Santa! Guard inbound.');
+          var spotGuard = {
+            kind: 'light', x: clamp(cam + VIEW_W + 24, 24, WORLD_R), y: santa.y,
+            face: -1, hp: KIND.light.hp, state: 'go', t: 0, cool: 0.4,
+            anim: 'walk', animT: 0, hitDone: false, alpha: 1, aimY: 0
+          };
+          foes.push(spotGuard);
+          if (waves.length) waves[0].members.push(spotGuard);
+        }
+      } else {
+        lightExposure = 0;
+      }
+    }
     updateAreaWarning(mx > 0, dt);
     if (cellPassage && !secondHalf) {
       if (keyTaken && Math.abs(santa.x - EXIT_X) < 58 && Math.abs(santa.y - EXIT_Y) < 62) win();
@@ -1270,6 +1311,19 @@
     var gh = VIEW_H * 0.58;
     var gw = gh * (gateImg.naturalWidth / gateImg.naturalHeight);
     ctx.drawImage(gateImg, GATE_X - cam - gw * 0.5, BAND_BOT - gh + 8, gw, gh);
+    if (secondHalf) {
+      var open = allClear();
+      ctx.save();
+      ctx.fillStyle = open ? '#7cf7a6' : '#ff6a5b';
+      ctx.beginPath();
+      ctx.arc(GATE_X - cam, BAND_BOT - gh - 10, 12, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ffe4a3';
+      ctx.font = 'bold 18px system-ui';
+      ctx.textAlign = 'center';
+      ctx.fillText(open ? 'GATE OPEN' : 'GATE SEALED', GATE_X - cam, BAND_BOT - gh - 30);
+      ctx.restore();
+    }
   }
 
   function drawPickup(p) {
@@ -1472,8 +1526,10 @@
   function drawBossWarning() {
     var attacker = foes.find(function (foe) { return KIND[foe.kind].boss && foe.state === 'wind'; });
     if (!attacker) return;
-    var text = KIND[attacker.kind].boss + ': ATTACK!';
     ctx.save();
+    ctx.fillStyle = 'rgba(255, 195, 92, .22)';
+    ctx.fillRect(0, attacker.aimY - 24, VIEW_W, 48);
+    var text = KIND[attacker.kind].boss + ': ATTACK!';
     ctx.font = 'bold 30px system-ui';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
