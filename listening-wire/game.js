@@ -185,6 +185,7 @@
   var moving = 0;
   var hurtT = 0;
   var toastT = 0;
+  var footstepCool = 0;
   var dryNoted = false;
   var horizon = BUF_H * 0.46;
 
@@ -474,51 +475,101 @@
   }
 
   function makeContinuation() {
-    var width = 21, height = 17, offset = firstMapWidth + 1;
-    var map = firstLevel.map.map(function (row) {
-      return row.map(function (tile) { return tile === 2 ? 0 : tile; }).concat(new Array(width + 1).fill(1));
+    var width = firstMapWidth, offset = firstMapWidth + 1;
+    var savedW = MAP_W;
+    MAP_W = width;
+    var sub = buildMaze(maze.seed + 777);
+    var dist = buildDistances(sub);
+    MAP_W = savedW;
+    var map = firstLevel.map.map(function (row, y) {
+      return row.map(function (tile) { return tile === 2 ? 0 : tile; }).concat([1], sub[y]);
     });
-    function point(x, y) { return { x: offset + x + 0.5, y: y + 0.5 }; }
-    function horizontal(y, from, to) {
-      for (var x = from; x <= to; x++) map[y][offset + x] = 0;
+    var best = -1, ex = 1, ey = 1, x, y;
+    for (y = 0; y < MAP_H; y++) {
+      for (x = 0; x < width; x++) {
+        if (sub[y][x] === 1) continue;
+        if ((x !== 1 || y !== 1) && dist[y][x] > best) { best = dist[y][x]; ex = x; ey = y; }
+      }
     }
-    function vertical(x, from, to) {
-      for (var y = from; y <= to; y++) map[y][offset + x] = 0;
+    if (listening) {
+      var loopBest = -1;
+      for (y = 0; y < MAP_H; y++) {
+        for (x = 0; x < width; x++) {
+          if (sub[y][x] === 1 || (x === 1 && y === 1)) continue;
+          if (dist[y][x] >= Math.floor(best * 0.42) && dist[y][x] <= Math.ceil(best * 0.62) && dist[y][x] > loopBest) {
+            loopBest = dist[y][x]; ex = x; ey = y;
+          }
+        }
+      }
     }
-    horizontal(1, 1, 19); horizontal(7, 1, 19); horizontal(15, 1, 19);
-    vertical(1, 1, 15); vertical(19, 1, 15);
-    vertical(9, 1, 9); vertical(9, 12, 15);
-    vertical(3, 1, 3); vertical(15, 1, 5); horizontal(5, 14, 16);
-    vertical(17, 7, 15);
-    var destination = point(gatehouse ? 19 : 1, 15);
-    map[Math.floor(destination.y)][Math.floor(destination.x)] = 2;
+    map[ey][offset + ex] = 2;
+    var cells = [];
+    for (y = 0; y < MAP_H; y++) {
+      for (x = 0; x < width; x++) {
+        if (sub[y][x] === 1 || (x === ex && y === ey)) continue;
+        cells.push({ x: offset + x + 0.5, y: y + 0.5, d: dist[y][x], used: false });
+      }
+    }
+    cells.sort(function (a, b) { return a.d - b.d || a.x - b.x; });
+    var placed = [];
     var objectives = firstLevel.pickups.filter(function (p) {
       return p.kind === 'dispatch' || p.kind === 'key';
     }).map(function (p) { return { x: p.x, y: p.y, kind: p.kind, completed: true }; });
-    function pickup(x, y, kind, n, shortcut) {
-      var p = point(x, y);
-      objectives.push({ x: p.x, y: p.y, kind: kind, n: n, bob: 0, opensShortcut: !!shortcut });
+    var radioSpot = null;
+    var shortcutTiles = [];
+    if (listening) {
+      var radioCell = spreadTake(cells, function (c) { return c.d > best * 0.25 && c.d < best * 0.48; }, 1, 4, placed)[0] || cells[Math.floor(cells.length / 3)];
+      radioCell.used = true;
+      placed.push(radioCell);
+      objectives.push({ x: radioCell.x, y: radioCell.y, kind: 'dispatch', bob: 0 });
+      radioSpot = { x: radioCell.x, y: radioCell.y };
+    } else if (!gatehouse) {
+      var dCells = spreadTake(cells, function (c) { return c.d > best * 0.25 && c.d < best * 0.85; }, 3, 6, placed);
+      dCells.forEach(function (cell, idx) {
+        placed.push(cell);
+        objectives.push({ x: cell.x, y: cell.y, kind: 'dispatch', bob: 0, opensShortcut: idx === 2 });
+      });
+      outer: for (y = 2; y < MAP_H - 2; y++) {
+        for (x = 2; x < width - 2; x++) {
+          if (sub[y][x] !== 1) continue;
+          if ((sub[y - 1][x] === 0 && sub[y + 1][x] === 0 && dist[y - 1][x] >= 0 && dist[y + 1][x] >= 0 && Math.abs(dist[y - 1][x] - dist[y + 1][x]) >= 6) ||
+              (sub[y][x - 1] === 0 && sub[y][x + 1] === 0 && dist[y][x - 1] >= 0 && dist[y][x + 1] >= 0 && Math.abs(dist[y][x - 1] - dist[y][x + 1]) >= 6)) {
+            shortcutTiles.push([y, offset + x]);
+            break outer;
+          }
+        }
+      }
+      if (!shortcutTiles.length) {
+        for (y = 2; y < MAP_H - 2 && !shortcutTiles.length; y++) {
+          for (x = 2; x < width - 2; x++) {
+            if (sub[y][x] === 1 && ((sub[y - 1][x] === 0 && sub[y + 1][x] === 0) || (sub[y][x - 1] === 0 && sub[y][x + 1] === 0))) {
+              shortcutTiles.push([y, offset + x]);
+              break;
+            }
+          }
+        }
+      }
     }
-    if (listening) pickup(15, 5, 'dispatch');
-    else if (!gatehouse) {
-      pickup(3, 3, 'dispatch');
-      pickup(9, 7, 'dispatch', 0, true);
-      pickup(17, 15, 'dispatch');
-      pickup(17, 13, 'ammo', 4);
-    }
-    pickup(5, 1, 'ammo', 4);
-    pickup(19, 9, 'health', 1);
-    var guardPositions = [[9, 1], [19, 5], [5, 7], [17, 9], [13, 15]];
+    var starterAmmo = spreadTake(cells, function (c) { return c.d >= 3 && c.d <= 8; }, 2, 2, placed);
+    starterAmmo.forEach(function (c) { placed.push(c); objectives.push({ x: c.x, y: c.y, kind: 'ammo', n: 4, bob: 0.4 }); });
+    var guards = spreadTake(cells, function (c) { return c.d >= 7; }, maze.baseGuards, 1.4, placed);
+    guards.forEach(function (c) { placed.push(c); });
+    var boxes = spreadTake(cells, function (c) { return c.d >= 10; }, 10, 2.5, placed);
+    boxes.forEach(function (c, i) { placed.push(c); objectives.push({ x: c.x, y: c.y, kind: 'ammo', n: 2, bob: i * 0.8 }); });
+    var kits = spreadTake(cells, function (c) { return c.d >= 8; }, 10, 4.0, placed);
+    kits.forEach(function (c, i) { objectives.push({ x: c.x, y: c.y, kind: 'health', n: 1, bob: i * 0.6 }); });
+    var faceX = sub[1][2] === 1 && sub[2][1] !== 1 ? 0 : 1;
+    var faceY = faceX === 0 ? 1 : 0;
     return {
-      map: map, exitX: destination.x, exitY: destination.y,
-      startX: offset + 1.5, startY: 1.5, faceX: 1, faceY: 0,
+      map: map, width: width, exitX: offset + ex + 0.5, exitY: ey + 0.5,
+      startX: offset + 1.5, startY: 1.5, faceX: faceX, faceY: faceY,
       cell: firstLevel.cell, pickups: objectives,
-      enemies: guardPositions.map(function (xy, index) {
-        var p = point(xy[0], xy[1]);
-        return { x: p.x, y: p.y, kind: index % 3, bob: index * 0.73 };
+      enemies: guards.map(function (c, index) {
+        return { x: c.x, y: c.y, kind: index % 3, bob: index * 0.73 };
       }),
       offset: offset,
-      radio: listening ? point(15, 5) : null,
+      radio: radioSpot,
+      shortcutTiles: shortcutTiles,
       shortcutOpen: false
     };
   }
@@ -577,7 +628,7 @@
     var g = mapCanvas.getContext('2d');
     var size = 24;
     var viewStart = secondHalf && !mapHistory ? firstMapWidth + 1 : 0;
-    var viewWidth = secondHalf ? (mapHistory ? firstMapWidth : 21) : MAP_W;
+    var viewWidth = secondHalf ? (mapHistory ? firstMapWidth : LEVEL.width) : MAP_W;
     mapCanvas.width = viewWidth * size;
     mapCanvas.height = MAP_H * size;
     g.fillStyle = '#101820';
@@ -945,7 +996,7 @@
     secondHalf = true;
     LEVEL = makeContinuation();
     MAP = LEVEL.map;
-    MAP_W = firstMapWidth + 22;
+    MAP_W = firstMapWidth + 1 + LEVEL.width;
     EXIT_X = LEVEL.exitX;
     EXIT_Y = LEVEL.exitY;
     dispatchesNeeded = firstDispatches + (gatehouse ? 0 : listening ? 1 : 3);
@@ -961,7 +1012,7 @@
     shots = []; bursts = [];
     health = MAX_HEALTH; armor = 0; ammo = readStartAmmo();
     played = checkpointPlayed;
-    cool = flash = kick = shake = walk = moving = hurtT = toastT = 0;
+    cool = flash = kick = shake = walk = moving = hurtT = toastT = footstepCool = 0;
     dryNoted = false;
     state = 'play';
     releasePad();
@@ -1315,8 +1366,7 @@
         dispatchesFound++;
         if (window.TrentSfx) window.TrentSfx.play('paper');
         if (secondHalf && p.opensShortcut) {
-          MAP[10][LEVEL.offset + 9] = 0;
-          MAP[11][LEVEL.offset + 9] = 0;
+          (LEVEL.shortcutTiles || []).forEach(function (tile) { MAP[tile[0]][tile[1]] = 0; });
           LEVEL.shortcutOpen = true;
           showToast('Dispatch secured. The return shortcut is open.');
         } else showToast('Dispatches: ' + (dispatchesFound - (secondHalf ? firstDispatches : 0)) +
@@ -1453,7 +1503,10 @@
     if (Math.hypot(player.x - tail.x, player.y - tail.y) > 0.15) {
       follower.trail.push({ x: player.x, y: player.y });
     }
-    var remaining = dt * 3.2;
+    if (enemies.some(function (e) { return e.alive && Math.hypot(e.x - follower.x, e.y - follower.y) < 1.8 && sees(e.x, e.y); })) {
+      return;
+    }
+    var remaining = dt * 3.4;
     while (follower.trail.length && remaining > 0) {
       var target = follower.trail[0];
       var dx = target.x - follower.x, dy = target.y - follower.y;
@@ -1509,6 +1562,14 @@
     if (kick > 0) kick = Math.max(0, kick - dt * 5);
     if (shake > 0) shake = Math.max(0, shake - dt * 18);
     if (hurtT > 0) hurtT = Math.max(0, hurtT - dt);
+    if (footstepCool > 0) footstepCool = Math.max(0, footstepCool - dt);
+    if (secondHalf && !gatehouse && footstepCool <= 0 && enemies.some(function (e) {
+      return e.alive && Math.hypot(e.x - player.x, e.y - player.y) < 3.4 && !sees(e.x, e.y);
+    })) {
+      footstepCool = 3.2;
+      if (window.TrentSfx) window.TrentSfx.play('snow');
+      if (toastT <= 0) showToast('Footsteps nearby behind the wall.');
+    }
     if (toastT > 0) {
       toastT -= dt;
       if (toastT <= 0) toastEl.hidden = true;

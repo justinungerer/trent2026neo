@@ -19,7 +19,7 @@ window.firstTrace=()=>{
 const hooks=`
 window.wireTest={
  snapshot:()=>({state,secondHalf,health,armor,ammo,played,dispatchesFound,dispatchesNeeded,hasCellKey,rudolphFreed,
-  discovered:[...discovered],mapWidth:MAP_W,firstMapWidth,exit:{x:EXIT_X,y:EXIT_Y},
+  discovered:[...discovered],mapWidth:MAP_W,firstMapWidth,continuationWidth:LEVEL.width||firstMapWidth,exit:{x:EXIT_X,y:EXIT_Y},
   player:{x:player.x,y:player.y},follower:continuation&&continuation.follower,
   objectives:pickups.filter(p=>p.kind==='dispatch'||p.kind==='key'),
   shortcutOpen:LEVEL.shortcutOpen,unlocked:exitUnlocked(),shots:shots.length,enemies:enemies.map(e=>({x:e.x,y:e.y}))}),
@@ -61,7 +61,7 @@ window.wireTest={
  objectiveList:()=>pickups.filter(p=>p.kind==='dispatch'||p.kind==='key').map(p=>({x:p.x,y:p.y,kind:p.kind,opensShortcut:p.opensShortcut})),
  cell:()=>LEVEL.cell,
  pauseToWait:()=>{key.forward=false;for(let i=0;i<120&&state==='play';i++){enemies=[];update(.05)}},
- shortcutTiles:()=>[MAP[10][LEVEL.offset+9],MAP[11][LEVEL.offset+9]]
+ shortcutTiles:()=>(LEVEL.shortcutTiles||[]).map(([y,x])=>MAP[y][x])
 };`;
 function inject(code,extra){const end=code.lastIndexOf('})();');assert.notEqual(end,-1);return code.slice(0,end)+extra+'\n'+code.slice(end)}
 const mime={'.js':'application/javascript','.html':'text/html','.css':'text/css','.webp':'image/webp','.png':'image/png'};
@@ -108,7 +108,7 @@ async function drive(page,point,activeGuards=false){return page.evaluate(value=>
    assert.equal(s.discovered.includes('1,1'),true);
    assert.equal(await page.evaluate(()=>events),0);
    await page.locator('#map').tap();
-   assert.equal(await page.locator('#maze-map').evaluate(el=>el.width),21*24);
+   assert.equal(await page.locator('#maze-map').evaluate(el=>el.width),s.continuationWidth*24);
    await page.locator('#map-history').tap();
    assert.equal(await page.locator('#maze-map').evaluate(el=>el.width),s.firstMapWidth*24);
    await page.locator('#map-history').tap();await page.locator('#close-map').tap();
@@ -136,9 +136,9 @@ async function drive(page,point,activeGuards=false){return page.evaluate(value=>
    let snap=await bot.evaluate(()=>wireTest.snapshot());
    assert.equal(snap.secondHalf,true,JSON.stringify(snap));
    const next=await bot.evaluate(()=>wireTest.objectiveList());
-   if(stage==='')assert.deepEqual(await bot.evaluate(()=>wireTest.shortcutTiles()),[1,1]);
+   if(stage==='')assert.deepEqual(await bot.evaluate(()=>wireTest.shortcutTiles()),[1]);
    for(const objective of next)second+=await drive(bot,objective);
-   if(stage==='')assert.deepEqual(await bot.evaluate(()=>wireTest.shortcutTiles()),[0,0]);
+   if(stage==='')assert.deepEqual(await bot.evaluate(()=>wireTest.shortcutTiles()),[0]);
    second+=await drive(bot,(await bot.evaluate(()=>wireTest.snapshot())).exit);
    await bot.evaluate(()=>wireTest.pauseToWait());
    snap=await bot.evaluate(()=>wireTest.snapshot());
