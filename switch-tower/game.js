@@ -74,10 +74,10 @@
   var firstPatterns = PATTERNS;
   var continuationPatterns = inspection
     ? [[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 1]]
-    : rescue ? [[1, 1, 0, 0, 1], [0, 1, 0, 0, 1], [0, 1, 1, 0, 1], [0, 1, 1, 1, 1],
-      [0, 0, 1, 1, 1], [1, 0, 1, 1, 1], [1, 0, 1, 1, 0]]
-      : [[0, 0, 0, 0, 0], [1, 0, 0, 0, 0], [1, 1, 0, 0, 0], [1, 1, 1, 0, 0],
-        [1, 1, 1, 1, 0], [1, 0, 1, 1, 0], [1, 0, 1, 1, 1]];
+    : rescue ? [[1, 1, 0, 0, 1], [0, 1, 1, 0, 1], [0, 0, 1, 1, 1], [1, 0, 0, 1, 0],
+      [1, 1, 0, 1, 0], [0, 1, 0, 0, 1], [1, 0, 1, 1, 0]]
+      : [[1, 0, 0, 1, 0], [1, 0, 1, 1, 0], [1, 0, 1, 0, 0], [0, 1, 1, 0, 1],
+        [0, 1, 0, 0, 1], [1, 1, 0, 1, 1], [0, 0, 1, 1, 0]];
   if (practiceHalf === 'second') document.getElementById('tower-goal').textContent = inspection
     ? 'Follow the highlighted rail when you flip each switch.'
     : rescue ? 'Protect seven trains; the last is the rescue train. Watch the guards’ target warnings.'
@@ -172,7 +172,7 @@
 
   function newSoldiers() {
     if (inspection) return [];
-    return (rescue ? (secondHalf ? [1180] : [1180, 100]) : [1180]).map(makeSoldier);
+    return (rescue ? [1180, 100] : [1180]).map(makeSoldier);
   }
 
   function makeSoldier(x, index) {
@@ -279,14 +279,19 @@
     }
     nextEl.hidden = !secondHalf || inspection || rescue || patternIndex + 1 >= PATTERNS.length || !playingMotion();
     if (!nextEl.hidden) {
-      text = 'NEXT · ' + PATTERNS[patternIndex + 1].map(function (value) { return value ? '→' : '←'; }).join(' ');
+      var nextIdx = patternIndex + 1;
+      var family = nextIdx < 3 ? 'NORTH' : nextIdx < 5 ? 'EAST' : 'DEPOT';
+      text = nextIdx === 3 && departures === 2
+        ? 'NEXT · SIGNAL FLICKERING...'
+        : 'NEXT (' + family + ') · ' + PATTERNS[nextIdx].map(function (value) { return value ? '→' : '←'; }).join(' ');
       if (nextEl.textContent !== text) nextEl.textContent = text;
     }
     threatsEl.hidden = !secondHalf || !rescue || state !== 'approach';
     if (!threatsEl.hidden) {
+      var lampNote = departures === 3 ? ' · LAMP OUT' : departures === 4 ? ' · LAMP RESTORED' : '';
       text = soldiers.map(function (soldier, index) {
         return 'GUARD ' + (index + 1) + ': ' + (soldier.lever < 0 ? 'WATCHING' : 'LEVER ' + (soldier.lever + 1));
-      }).join(' · ');
+      }).join(' · ') + lampNote;
       if (threatsEl.textContent !== text) threatsEl.textContent = text;
     }
     rescueEl.hidden = !secondHalf || !rescue || patternIndex !== TRAIN_COUNT - 1 || !playingMotion();
@@ -601,7 +606,8 @@
       trainX += DEPART_SPEED * dt;
       if (trainX > VIEW_W + 30) {
         departures += 1;
-        if (secondHalf && rescue && departures === 3) soldiers.push(makeSoldier(100, 1));
+        if (secondHalf && rescue && departures === 3) say('Signal lamp went dark! Watch the board closely.');
+        if (secondHalf && rescue && departures === 4) say('Signal lamp restored! Rescue train approaches soon.');
         renderHud();
         if (departures >= TRAIN_COUNT) win();
         else {
@@ -719,6 +725,17 @@
       dh = dw * sh / sw;
       ctx.drawImage(paintedTrain, frame % 2 * sw, Math.floor(frame / 2) * sh, sw, sh,
         mid - dw / 2, y - dh * .88, dw, dh);
+      if (secondHalf && rescue && patternIndex === TRAIN_COUNT - 1) {
+        ctx.save();
+        ctx.fillStyle = '#ffe17a';
+        ctx.strokeStyle = '#1d2730';
+        ctx.lineWidth = 4;
+        ctx.font = 'bold 18px system-ui';
+        ctx.textAlign = 'center';
+        ctx.strokeText('RESCUE TRAIN', mid, y - dh * .92);
+        ctx.fillText('RESCUE TRAIN', mid, y - dh * .92);
+        ctx.restore();
+      }
       return;
     }
     ctx.fillStyle = 'rgba(20, 32, 48, 0.28)';
@@ -937,19 +954,51 @@
     drawScene();
     if (secondHalf && inspection && highlightTime > 0) {
       var railX = LEVER_X[highlightedLever];
+      var branchDir = levers[highlightedLever] ? 1 : -1;
       ctx.save();
       ctx.strokeStyle = '#ffdf65';
-      ctx.lineWidth = 12;
+      ctx.lineWidth = 10;
       ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.moveTo(railX - 70, railY(railX - 70));
-      ctx.lineTo(railX + 70, railY(railX + 70));
+      ctx.moveTo(railX - 68, railY(railX - 68));
+      ctx.lineTo(railX + 68, railY(railX + 68));
+      ctx.moveTo(railX, railY(railX));
+      ctx.lineTo(railX + branchDir * 58, railY(railX) + branchDir * 24);
       ctx.stroke();
+      ctx.fillStyle = '#ffdf65';
+      ctx.font = 'bold 16px system-ui';
+      ctx.textAlign = 'center';
+      ctx.fillText(branchDir > 0 ? 'BRANCH →' : '← BRANCH', railX, railY(railX) - 24);
       ctx.restore();
+    }
+    if (secondHalf && rescue && state === 'approach') {
+      soldiers.forEach(function (soldier) {
+        if (soldier.lever < 0) return;
+        var lx = LEVER_X[soldier.lever];
+        ctx.save();
+        ctx.strokeStyle = '#ff6b57';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.arc(lx, GROUND_Y - 124, 18, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = '#ffe17a';
+        ctx.font = 'bold 14px system-ui';
+        ctx.textAlign = 'center';
+        ctx.fillText('TARGET', lx, GROUND_Y - 150);
+        ctx.restore();
+      });
     }
     drawBoard();
     if (imageReady(signalImg)) {
       ctx.drawImage(signalImg, 862, sceneY(412) - 111, 64, 111);
+      if (secondHalf && rescue && departures !== 3) {
+        ctx.save();
+        ctx.fillStyle = departures === 6 ? 'rgba(130, 255, 190, .8)' : 'rgba(255, 224, 130, .72)';
+        ctx.beginPath();
+        ctx.arc(894, sceneY(412) - 92, 12, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
       ctx.fillStyle = matches() ? '#9df8ad' : '#ff9b84';
       ctx.beginPath();
       ctx.arc(matches() ? 906 : 883, sceneY(412) - 65, 6, 0, Math.PI * 2);
