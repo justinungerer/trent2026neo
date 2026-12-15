@@ -1,13 +1,17 @@
 # Chapter 4 — Special Delivery: Freight Yard
 
-This version replaces the lane runner with a free-roaming overhead stealth
-prototype. From the repo root run `python -m http.server 8080` and open
+This is a free-roaming overhead stealth game. From the repo root run `python -m http.server 8080` and open
 `http://localhost:8080/chapter-2/`. No build step or dependencies.
 
-Find all three dispatches, then reach the northeast mail hatch. Three hits end
-the attempt, with a short invulnerability window after each hit. Trent can send
-his bulldog Mac after the guards twice per level. Nearby guards flee while Mac
-is out. Quiz bonuses extend each chase.
+Complete each level's original objectives to reach a checkpoint. A loss in the
+continuation retries from that checkpoint with starting health and Mac uses;
+restarting the minigame starts over. Test mode can select either half without
+changing campaign progress. Three hits end an attempt.
+
+The Freight Gate continuation has three new Intel locations and patrol cover.
+The main yard marks Mac's nearest guard and places a bone on a detour. In the
+stable continuation, guide the already-freed Rudolph past two searchlights;
+he waits when a light or guard blocks him and follows when the way clears.
 
 - Phone: use the left thumb pad to move. Tap Send Mac to start a chase.
 
@@ -27,8 +31,7 @@ The standalone game retains the `special-delivery:complete` window event and
 never on loss. Preserve that contract. In a campaign iframe, relay the event
 with postMessage to the expected parent origin. Check exact source, origin,
 and active run ID in the parent before recording success and entering
-Operation Ribbonfall. Quiz loadout mapping and chapter persistence are
-future integration work. Use project-relative paths for GitHub Pages.
+the campaign. Use project-relative paths for GitHub Pages.
 
 Mobile Safari needs device testing. Playtest navigation, patrolling, Mac's chase,
 and map readability before tuning the final chapter length.

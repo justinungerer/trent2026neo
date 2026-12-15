@@ -143,6 +143,7 @@ window.TrentLevels = {
       "id": "freight-gate",
       "videoVersion": "freight-intel",
       "title": "Freight Gate",
+      "secondHalf": true,
       "lines": [
         "The manifest showed where three pieces of Intel were hidden.",
         "Patrols traced their own paths between the wagons.",
@@ -153,6 +154,7 @@ window.TrentLevels = {
       "id": "yard-dispatches",
       "title": "Special Delivery",
       "original": true,
+      "secondHalf": true,
       "lines": [
         "Beyond the inspection gate, wagons cast long shadows across the yard.",
         "Trent and Mac searched for dispatches that might lead them to Buddy.",
@@ -162,6 +164,7 @@ window.TrentLevels = {
     {
       "id": "the-stable-escape",
       "title": "The Stable Escape",
+      "secondHalf": true,
       "lines": [
         "A stall door creaked at the back of the delivery yard.",
         "Rudolph raised his head, and a red light shone through the slats.",

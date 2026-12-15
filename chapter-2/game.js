@@ -5,11 +5,14 @@ const pad=document.getElementById('pad');
 const knob=document.getElementById('knob');
 const ui=Object.fromEntries(['status','panel','title','copy','start','pause','send-mac'].map(id=>[id,document.getElementById(id)]));
 const macButton=ui['send-mac'];
+const macTarget=document.getElementById('mac-target');
 const MAC_CHASE_SECONDS=5;
 const MAC_SPEED=205;
 const FLEE_RANGE=145;
 const GUARD_RADIUS=12;
-const stage=new URLSearchParams(location.search).get('stage');
+const params=new URLSearchParams(location.search);
+const stage=params.get('stage');
+const practiceHalf=params.get('practiceHalf');
 const freight=stage==='freight-gate';
 const stable=stage==='the-stable-escape';
 const MAC_USES=stable?4:2;
@@ -25,7 +28,7 @@ const inSection=(point,section)=>({...point,x:point.x+section.x,y:point.y+sectio
 const inEachSection=items=>yardSections.flatMap(section=>items.map(item=>inSection(item,section)));
 const routeInSection=(route,section)=>route.map(([x,y])=>[x+section.x,y+section.y]);
 const depot=inSection(stable?{x:982,y:602}:{x:981,y:94},northeast);
-const shelves=inEachSection(freight?[
+const firstShelves=inEachSection(freight?[
  {x:185,y:486,w:250,h:68},{x:528,y:468,w:261,h:72},
  {x:343,y:225,w:170,h:72},{x:699,y:267,w:250,h:70}
 ]:stable?[
@@ -35,6 +38,7 @@ const shelves=inEachSection(freight?[
  {x:215,y:497,w:185,h:64},{x:450,y:465,w:180,h:64},{x:759,y:518,w:155,h:64},
  {x:129,y:267,w:215,h:64},{x:451,y:233,w:161,h:64},{x:725,y:266,w:190,h:64}
 ]);
+let shelves=firstShelves;
 const spawn=inSection({x:95,y:613},southwest);
 const localCaches=freight?[{x:472,y:581},{x:818,y:201},{x:850,y:480}]
  :stable?[{x:194,y:149},{x:695,y:192},{x:100,y:330},{x:920,y:430},{x:760,y:140},{x:390,y:610},{x:500,y:390}]
@@ -118,6 +122,7 @@ const clamp=(n,low,high)=>Math.max(low,Math.min(high,n));
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 const radius=14;
 let mode='intro',run,stick,last=0;
+let secondHalf=false,activeDepot=depot,midpointTime=0;
 let escapeTime=0;
 const goal=freight?'Collect all three pieces of Intel and reach the freight office.'
  :stable?'Find Rudolph’s stall, the gate key, and five supply parcels, then reach the service gate.'
@@ -126,16 +131,22 @@ if(freight||stable){
  ui.title.textContent=freight?'Freight Gate':'The Stable Escape';
  ui.copy.textContent=goal;
 }
+if(practiceHalf==='second'){
+ ui.copy.textContent=stable?'Guide Rudolph through two searchlights to the exit. He waits when danger is near.'
+  :freight?'Collect three new Intel pieces. Use the shelves as cover and watch the patrol loops.'
+  :'Collect the new Intel. A ring shows which guard Mac will chase; a bone lies on the safer detour.';
+}
 function placeKnob(x,y){knob.style.transform='translate(calc(-50% + '+x+'px), calc(-50% + '+y+'px))';}
 function releaseStick(){stick=null;placeKnob(0,0);}
+function makeGuard(route){
+ const angle=Math.atan2(route[1][1]-route[0][1],route[1][0]-route[0][0]);
+ return {x:route[0][0],y:route[0][1],route,index:1,angle,chase:false,moving:false,stride:0};
+}
 function reset(notice){
  keys.clear();releaseStick();
  run={player:{...spawn,dirX:1,dirY:0,hull:3,shield:0,stunnedUntil:0,moving:false,stride:0},
   mines:mines.map(mine=>({...mine,spent:false})),
-  guards:patrols.map(route=>{
-   const angle=Math.atan2(route[1][1]-route[0][1],route[1][0]-route[0][0]);
-   return {x:route[0][0],y:route[0][1],route,index:1,angle,chase:false,moving:false,stride:0};
-  }),
+  guards:patrols.map(makeGuard),
   lights:beams.map(beam=>({route:beam.route,r:beam.r,speed:beam.speed,x:beam.route[0][0],y:beam.route[0][1],index:1})),
   hearts:hearts.map(p=>({...p,taken:false})),
   bones:macBones.map(p=>({...p,taken:false})),
@@ -143,11 +154,66 @@ function reset(notice){
   notice:notice||goal,noticeUntil:notice?3.5:5};
  camera.x=spawn.x;camera.y=spawn.y;sync();
 }
+function beginContinuation(savedTime=0){
+ reset();
+ secondHalf=true;
+ midpointTime=savedTime;
+ shelves=[
+  {x:380,y:240,w:180,h:70},{x:800,y:770,w:180,h:70},
+  {x:1250,y:260,w:180,h:70},{x:1680,y:850,w:180,h:70},
+  {x:380,y:900,w:180,h:70},{x:1250,y:1030,w:180,h:70},
+  {x:1650,y:300,w:180,h:70},{x:930,y:1050,w:180,h:70},
+  {x:1650,y:50,w:180,h:50}
+ ];
+ if(stable)shelves.push({x:575,y:610,w:85,h:55,shelter:true},{x:1325,y:610,w:85,h:55,shelter:true});
+ activeDepot={x:2055,y:720};
+ run.player.x=105;run.player.y=720;
+ run.mines=[];
+ run.guards=[
+  [[300,360],[610,360],[610,180],[300,180]],
+  [[760,920],[1110,920],[1110,650],[760,650]],
+  [[1500,440],[1880,440],[1880,220],[1500,220]]
+ ].map(makeGuard);
+ run.lights=[
+  {route:[[680,520],[680,920]],r:58,speed:80,x:680,y:520,index:1},
+  {route:[[1430,500],[1430,940]],r:58,speed:75,x:1430,y:500,index:1}
+ ];
+ run.hearts=[{x:650,y:1120,taken:false},{x:1500,y:1120,taken:false}];
+ run.bones=[{x:450,y:1150,taken:false}];
+ const points=stable?[]:[{x:465,y:140},{x:1020,y:1150},{x:1730,y:140}];
+ run.mail=points.map(point=>({...point,taken:false}));
+ run.count=0;
+ run.rudolph=stable?{x:70,y:720,angle:0,waypoint:null,pathDue:0,waiting:false}:null;
+ camera.x=run.player.x;camera.y=run.player.y;
+ announce(stable?'Checkpoint · Guide Rudolph through the searchlights.'
+  :freight?'Checkpoint · Find the three new Intel pieces.':'Checkpoint · Find the new Intel and plan Mac’s target.');
+ sync();
+}
 function sync(){
- ui.status.textContent='♥'.repeat(run.player.hull)+'♡'.repeat(3-run.player.hull)+' · '+run.count+'/'+caches.length;
+ paintStatus();
  const macAction=run.mac?.returning?'MAC RETURNING':run.mac?'MAC CHASING':'SEND MAC';
  macButton.textContent=macAction+' · '+run.macUses;
  macButton.disabled=mode!=='play'||run.macUses===0||Boolean(run.mac);
+ paintMacTarget();
+}
+function paintStatus(){
+ let objective=run.count+'/'+run.mail.length;
+ if(secondHalf&&stable&&run.rudolph){
+  const companion=run.rudolph;
+  const dx=companion.x-run.player.x,dy=companion.y-run.player.y;
+  const direction=Math.abs(dx)>Math.abs(dy)?(dx<0?'W':'E'):(dy<0?'N':'S');
+  objective='RUDOLPH '+(companion.waiting?'WAIT':'FOLLOW')+' '+direction+' '+Math.round(Math.hypot(dx,dy)/50)*50;
+ }
+ const text='♥'.repeat(run.player.hull)+'♡'.repeat(3-run.player.hull)+' · '+objective;
+ if(ui.status.textContent!==text)ui.status.textContent=text;
+}
+function paintMacTarget(){
+ const target=secondHalf&&!freight&&!stable&&mode==='play'&&!run.mac&&run.macUses>0?nearestGuard(run.player):null;
+ macTarget.hidden=!target;
+ if(target){
+  const text='MAC TARGET: GUARD '+(run.guards.indexOf(target)+1);
+  if(macTarget.textContent!==text)macTarget.textContent=text;
+ }
 }
 function announce(message){run.notice=message;run.noticeUntil=run.time+3.5;}
 function show(next,title,copy,label){
@@ -157,7 +223,13 @@ function show(next,title,copy,label){
  if(restart)restart.hidden=next!=='paused'&&next!=='lost';
 }
 function pause(){if(mode==='play')show('paused','Hold the mail','Trent stops to check whether the stamps have diplomatic immunity.','Resume');}
-ui.start.onclick=()=>{if(mode!=='paused')reset();mode='play';ui.panel.hidden=true;document.getElementById('help').hidden=true;sync();};
+ui.start.onclick=()=>{
+ if(mode!=='paused'){
+  if((mode==='lost'&&secondHalf)||practiceHalf==='second')beginContinuation(secondHalf?midpointTime:0);
+  else{secondHalf=false;midpointTime=0;shelves=firstShelves;activeDepot=depot;reset();}
+ }
+ mode='play';ui.panel.hidden=true;document.getElementById('help').hidden=true;sync();
+};
 ui.pause.onclick=pause;
 function blocked(x,y,r,obstacles=shelves){
  if(x<r||y<r||x>world.w-r||y>world.h-r)return true;
@@ -466,10 +538,22 @@ function update(dt){
   guard.stride+=traveled;
   if(!guard.fleeing&&distance(guard,p)<29&&p.shield<=run.time){
    p.hull--;p.shield=run.time+1.8;announce('Inspector citation!');if(window.TrentSfx)window.TrentSfx.play('body');sync();
-   if(!p.hull){show('lost','Return to sender','The inspectors impounded Trent for unauthorized festivity.','Try again');return;}
+   if(!p.hull){
+    show('lost','Return to sender',secondHalf?'Retry from the checkpoint with your starting health and Mac uses.':'The inspectors impounded Trent for unauthorized festivity.',
+     secondHalf?'Retry checkpoint':'Try again');return;
+   }
   }
  }
+ if(secondHalf&&stable){
+  const companion=run.rudolph;
+  const danger=run.lights.some(light=>distance(light,companion)<light.r+55)
+   ||run.guards.some(guard=>!guard.fleeing&&distance(guard,companion)<95);
+  companion.waiting=danger;
+  if(!danger&&distance(companion,p)>55)moveAlongPath(companion,p,165,dt,18,45);
+  paintStatus();
+ }
  if(spotted&&!enteredSpotlight)announce('An inspector spotted you');
+ paintMacTarget();
  for(const item of run.hearts){
   if(!item.taken&&p.hull<3&&distance(p,item)<25){item.taken=true;p.hull++;announce('Heart recovered');if(window.TrentSfx)window.TrentSfx.play('life');sync();}
  }
@@ -481,28 +565,35 @@ function update(dt){
   sync();
  }
  for(const item of run.mail){
-  if(stable&&item===run.mail[1]&&!run.mail[0].taken)continue;
+  if(stable&&!secondHalf&&item===run.mail[1]&&!run.mail[0].taken)continue;
   if(!item.taken&&distance(p,item)<30){
    item.taken=true;run.count++;
-   announce(stable?(item===run.mail[0]?'Rudolph is here. Find the gate key and supply parcels.':item===run.mail[1]?'Gate key found. Collect the remaining supplies.':'Supply parcel found · '+run.count+'/'+caches.length)
-    :freight?(run.count===caches.length?'All Intel collected. Reach the freight office.':'Intel collected · '+run.count+'/'+caches.length)
-    :run.count===caches.length?'All dispatches found. Head to the mail hatch.':'Dispatch found · '+run.count+'/'+caches.length);
+   announce(stable&&!secondHalf?(item===run.mail[0]?'Rudolph is here. Find the gate key and supply parcels.':item===run.mail[1]?'Gate key found. Collect the remaining supplies.':'Supply parcel found · '+run.count+'/'+run.mail.length)
+    :freight?(run.count===run.mail.length?'All Intel collected. Reach the freight office.':'Intel collected · '+run.count+'/'+run.mail.length)
+    :run.count===run.mail.length?'All dispatches found. Head to the mail hatch.':'Dispatch found · '+run.count+'/'+run.mail.length);
    if(window.TrentSfx)window.TrentSfx.play('paper');
    sync();
   }
  }
- if(distance(p,depot)<40&&run.count===caches.length){
-  if(stable){
+ if(distance(p,activeDepot)<40&&run.count===run.mail.length){
+  if(secondHalf&&stable&&distance(run.rudolph,activeDepot)>=65){
+   announce('Wait for Rudolph at the exit.');
+  }else if(stable&&!secondHalf){
    mode='escape';escapeTime=0;keys.clear();releaseStick();sync();
   }else finishDelivery();
  }
 }
 function finishDelivery(){
+  if(!secondHalf&&practiceHalf!=='first'){
+   beginContinuation(run.time);
+   mode='play';sync();
+   return;
+  }
   show('won',stable?'Rudolph is free':freight?'Freight office reached':'Signed, sealed, escaped',
-   stable?'Rudolph clears the service gate.':freight?'The route through the inspection yard is clear.'
+   stable?(secondHalf?'Rudolph follows Trent safely through the yard.':'Rudolph clears the service gate.'):freight?'The route through the inspection yard is clear.'
     :'Buddy’s dispatches identify the depot entrance. The last one says: “If captured, tell them I’m a decorative pepper mill.”','Explore again');
   const p=run.player;
-  const deliveryDetail={postcards:run.count,hull:p.hull,seconds:Math.round(run.time)};
+  const deliveryDetail={postcards:run.count+(secondHalf?caches.length:0),hull:p.hull,seconds:Math.round(midpointTime+run.time)};
   window.dispatchEvent(new CustomEvent('special-delivery:complete',{detail:deliveryDetail}));
   if(window.parent!==window){
     const deliveryRelay={type:'special-delivery:complete',detail:deliveryDetail};
@@ -625,17 +716,24 @@ function render(){
  for(const s of shelves){
   ctx.fillStyle='#10162475';ctx.fillRect(s.x+4,s.y+9,s.w,s.h);
   if(!sprite('shelf',s.x+s.w/2,s.y+s.h/2,s.w,s.h)){ctx.fillStyle='#774b34';ctx.fillRect(s.x,s.y,s.w,s.h);}
+  if(secondHalf&&s.shelter)label('COVER',s.x+s.w/2,s.y-10);
+ }
+ if(secondHalf&&freight){
+  label('SIGNAL HUT',465,95);
+  label('SUPPLY SHED',1020,1090);
+  label('INSPECTION POST',1730,105);
  }
  for(const mine of run.mines)if(!mine.spent)drawMine(mine);
  for(const light of run.lights){
   glow(light.x,light.y,light.r,'#fff1b8aa');
   ctx.strokeStyle='#fff6c888';ctx.lineWidth=2;ctx.beginPath();ctx.arc(light.x,light.y,light.r,0,7);ctx.stroke();
  }
- const exitReady=run.count===caches.length;
- const exitLabel=stable?'SERVICE GATE':freight?'FREIGHT OFFICE':'MAIL HATCH';
- glow(depot.x,depot.y,52,exitReady?'#72f7c8aa':'#cf903f84');
- if((!stable||mode!=='escape')&&!sprite(stable?'painted-stable-gate':'painted-mail-hatch',depot.x,depot.y,65,55)){ctx.fillStyle=exitReady?'#3c806b':'#5b4e44';ctx.fillRect(depot.x-24,depot.y-18,48,36);}
- label(exitLabel+(exitReady?(stable&&mode!=='escape'?' · READY':' OPEN'):' · LOCKED'),depot.x,depot.y-24);
+ const exitReady=run.count===run.mail.length&&(!secondHalf||!stable||distance(run.rudolph,activeDepot)<65);
+ const exitLabel=secondHalf?'NEW EXIT':stable?'SERVICE GATE':freight?'FREIGHT OFFICE':'MAIL HATCH';
+ glow(activeDepot.x,activeDepot.y,52,exitReady?'#72f7c8aa':'#cf903f84');
+ if((!stable||mode!=='escape')&&!sprite(stable?'painted-stable-gate':'painted-mail-hatch',activeDepot.x,activeDepot.y,65,55)){ctx.fillStyle=exitReady?'#3c806b':'#5b4e44';ctx.fillRect(activeDepot.x-24,activeDepot.y-18,48,36);}
+ label(exitLabel+(exitReady?(stable&&mode!=='escape'?' · READY':' OPEN')
+  :secondHalf&&stable?' · WAIT FOR RUDOLPH':' · LOCKED'),activeDepot.x,activeDepot.y-24);
  for(const item of run.hearts){
   if(item.taken)continue;
   if(sprite('painted-heart',item.x,item.y,37,34))continue;
@@ -651,11 +749,12 @@ function render(){
  }
  for(const item of run.mail){
   if(item.taken)continue;
-  if(stable&&item===run.mail[1]&&!run.mail[0].taken)continue;
+  if(stable&&!secondHalf&&item===run.mail[1]&&!run.mail[0].taken)continue;
   const lift=Math.sin(run.time*5+item.x)*4;
   glow(item.x,item.y,41,'#69fbd18a');
   if(!sprite('mail',item.x,item.y+lift,36,29)){ctx.fillStyle='#96feda';ctx.fillRect(item.x-15,item.y-10,30,20);}
-  if(stable||freight)label(freight?'INTEL':item===run.mail[0]?'RUDOLPH’S STALL':item===run.mail[1]?'GATE KEY':'SUPPLY PARCEL',item.x,item.y-24);
+  if(secondHalf)label(freight?'NEW INTEL':item===run.mail[0]?'PATROL INTEL':item===run.mail[1]?'DETOUR INTEL':'SHORTCUT INTEL',item.x,item.y-24);
+  else if(stable||freight)label(freight?'INTEL':item===run.mail[0]?'RUDOLPH’S STALL':item===run.mail[1]?'GATE KEY':'SUPPLY PARCEL',item.x,item.y-24);
  }
  if(run.mac){
   const mac=run.mac;
@@ -680,7 +779,19 @@ function render(){
    sprite('guard',g.x,g.y-11,49,55,flip);
   }
  }
+ if(secondHalf&&!freight&&!stable&&!run.mac&&run.macUses>0){
+  const target=nearestGuard(run.player);
+  if(target){
+   ctx.strokeStyle='#ffdc7f';ctx.lineWidth=3;ctx.beginPath();ctx.arc(target.x,target.y,28,0,Math.PI*2);ctx.stroke();
+   label('MAC TARGET '+(run.guards.indexOf(target)+1),target.x,target.y-45);
+  }
+ }
  const p=run.player;
+ if(secondHalf&&stable&&run.rudolph){
+  const companion=run.rudolph;
+  sprite('rudolph',companion.x,companion.y-14,85,57,Math.cos(companion.angle)<0);
+  label(companion.waiting?'RUDOLPH · WAITING':'RUDOLPH',companion.x,companion.y-43);
+ }
  if(mode==='escape'){
   const phase=escapeTime/2;
   sprite('rudolph',depot.x-98+phase*150,depot.y-4-Math.abs(Math.sin(escapeTime*12))*8,100,67);
